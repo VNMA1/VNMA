@@ -510,6 +510,18 @@ bind(Players.PlayerAdded, tryAutoAddFriend)
 -- =========================================================
 local SAVE_FILE = "VNMAAIMBOT.json"
 local uiRefreshers = {}
+
+-- Мастер-тумблеры: НЕ сохраняются в файл и принудительно выключаются при загрузке.
+-- Сохраняются только настройки самих функций (цвета, дистанции, толщины, FOV и т.д.),
+-- а также поднастройки ESP (Name/Box/Chams/HP/Distance/Tracer) — но не включение ESP.
+local NOT_SAVED_TOGGLES = {
+	AimPC = true, AimMB = true, AimShowCircle = true,
+	CamFOVEnabled = true, EspEnabled = true,
+	NoFog = true, NoDark = true,
+	WalkSpeedEnabled = true, JumpPowerEnabled = true,
+	InfiniteJump = true, AntiAFK = true,
+}
+
 local function refreshAllUI()
 	for _, fn in ipairs(uiRefreshers) do pcall(fn) end
 end
@@ -519,7 +531,13 @@ local function saveSettings()
 		Logs.add("save unavailable: no File API")
 		return false
 	end
-	local ok, encoded = pcall(function() return HttpService:JSONEncode(CFG) end)
+	local toSave = {}
+	for k, v in pairs(CFG) do
+		if not NOT_SAVED_TOGGLES[k] then
+			toSave[k] = v
+		end
+	end
+	local ok, encoded = pcall(function() return HttpService:JSONEncode(toSave) end)
 	if not ok then Logs.add("encode error"); return false end
 	local okWrite = pcall(writefile, SAVE_FILE, encoded)
 	Logs.add(okWrite and ("saved: " .. SAVE_FILE) or "write error")
@@ -534,8 +552,15 @@ local function loadSettings(silent)
 	if not okRead then return false end
 	local okDecode, decoded = pcall(function() return HttpService:JSONDecode(data) end)
 	if not okDecode or type(decoded) ~= "table" then return false end
+	-- Загружаем только настройки функций (мастер-тумблеры пропускаем)
 	for k, v in pairs(decoded) do
-		if CFG[k] ~= nil then CFG[k] = v end
+		if CFG[k] ~= nil and not NOT_SAVED_TOGGLES[k] then
+			CFG[k] = v
+		end
+	end
+	-- Мастер-тумблеры всегда выключены после загрузки
+	for k in pairs(NOT_SAVED_TOGGLES) do
+		CFG[k] = false
 	end
 	if not silent then Logs.add("loaded from " .. SAVE_FILE) end
 	refreshAllUI()
@@ -1167,6 +1192,17 @@ do
 	if not okF then reportError("FOV", errF) end
 end
 
+-- Сброс рантайм-состояния модулей после загрузки конфига.
+-- Гарантирует, что при старте/загрузке AIM/ESP/FOV/свет выключены,
+-- даже если в сейве остались старые флаги.
+local function cleanupRuntimeState()
+	pcall(function() Aim.resetPC() end)
+	Aim.mobileOn = false
+	pcall(function() Fov.restore() end)
+	pcall(function() Light.applyFog() end)
+	pcall(function() Light.applyDark() end)
+end
+
 print("[VNMA SCRIPT] core started")
 Logs.add("script started")
 
@@ -1620,7 +1656,9 @@ local okGui, errGui = pcall(function()
 	local savePage = makeScrollPage("Save", "save")
 	sectionTitle(savePage, 1, "save_sec")
 	bigButton(savePage, 2, "save_btn", saveSettings)
-	bigButton(savePage, 3, "load_btn", function() loadSettings(false) end)
+	bigButton(savePage, 3, "load_btn", function()
+		if loadSettings(false) then cleanupRuntimeState() end
+	end)
 	bigButton(savePage, 4, "reset_btn", resetSettings)
 	hint(savePage, 5, hasFileAPI() and "save_hint_ok" or "save_hint_bad", 30)
 
@@ -1913,6 +1951,7 @@ local okGui, errGui = pcall(function()
 	if loadSettings(true) then
 		Logs.add("autoload: " .. SAVE_FILE)
 	end
+	cleanupRuntimeState()
 	updateMobileButton()
 	refreshLocalization()
 end)
