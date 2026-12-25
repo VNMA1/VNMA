@@ -1,5 +1,4 @@
-```lua
---[[ SECTORS.Lua (VNMA) — v9 // SAFE-INSTANCE · aim + esp players + esp ore ]]
+--[[ SECTORS.Lua (VNMA) — v9.1 // FIXES · aim + esp players + esp ore ]]
 
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 if genv.SektoraUnload then pcall(genv.SektoraUnload) end
@@ -26,7 +25,7 @@ end
 task.wait(0.4)
 
 local CONFIG = {
-    Title = "SEKTORA", Subtitle = "v9 SAFE",
+    Title = "SEKTORA", Subtitle = "v9.1 FIX",
     Accent = Color3.fromRGB(71, 151, 255), Bg = Color3.fromRGB(11, 14, 20),
     Panel = Color3.fromRGB(20, 25, 34), Panel2 = Color3.fromRGB(29, 36, 50),
     Text = Color3.fromRGB(238, 243, 250), Muted = Color3.fromRGB(134, 147, 167),
@@ -463,6 +462,12 @@ local function build()
             .. "|" .. math.floor(v.Z / CONFIG.CellSize)
     end
 
+    -- FIX: правильно парсим ключ ячейки (экранируем '-')
+    local function parseCellKey(s)
+        local a, b, c = s:match("^(%-?%d+)|(%-?%d+)|(%-?%d+)$")
+        return tonumber(a), tonumber(b), tonumber(c)
+    end
+
     local function refreshTargets(force)
         local now = os.clock()
         if not force and now - state.lastScan < CONFIG.ScanInterval then return end
@@ -491,24 +496,29 @@ local function build()
 
         local list, seen = {}, {}
         local r = math.ceil(limit / CONFIG.CellSize)
-        local bx, by, bz = cellKey(origin):match("^(-?%d+)|(-?%d+)|(-?%d+)$")
-        bx, by, bz = tonumber(bx), tonumber(by), tonumber(bz)
-        if bx then
-            for x = -r, r do for y = -r, r do for z = -r, r do
-                local bucket = grid[x .. "|" .. y .. "|" .. z]
-                if bucket then
-                    for _, c in ipairs(bucket) do
-                        if not seen[c.part] then
-                            local d = dist(c.part.Position, origin)
-                            if d <= limit then
-                                seen[c.part] = true
-                                c.dist = d
-                                table.insert(list, c)
+        -- FIX: парсим ячейку игрока корректно
+        local bx, by, bz = parseCellKey(cellKey(origin))
+        if bx and by and bz then
+            -- FIX (главный баг): обход вокруг ячейки ИГРОКА, а не вокруг (0,0,0)
+            for x = bx - r, bx + r do
+                for y = by - r, by + r do
+                    for z = bz - r, bz + r do
+                        local bucket = grid[x .. "|" .. y .. "|" .. z]
+                        if bucket then
+                            for _, c in ipairs(bucket) do
+                                if not seen[c.part] then
+                                    local d = dist(c.part.Position, origin)
+                                    if d <= limit then
+                                        seen[c.part] = true
+                                        c.dist = d
+                                        table.insert(list, c)
+                                    end
+                                end
                             end
                         end
                     end
                 end
-            end end end
+            end
         end
 
         table.sort(list, function(a, b)
@@ -550,6 +560,8 @@ local function build()
         local hrp, char = root()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum then return false end
+        -- FIX: отключаем старый flyConn перед новой сессией (иначе утечка)
+        if flyConn then pcall(function() flyConn:Disconnect() end); flyConn = nil end
         flyToken += 1
         local token = flyToken
         flying = true
@@ -566,7 +578,11 @@ local function build()
         end
         local t, prog, stuckAt, arrived = 0, 0, 0, false
         flyConn = RunService.Heartbeat:Connect(function(dt)
-            if token ~= flyToken then return end
+            if token ~= flyToken then
+                -- FIX: самодисконнект при устаревании
+                pcall(function() flyConn:Disconnect() end); flyConn = nil
+                return
+            end
             local r = root()
             if not r then return end
             t += dt
@@ -578,12 +594,12 @@ local function build()
             elseif t - stuckAt > 0.6 and a < 1 then
                 r.CFrame = CFrame.new(target)
                 arrived, flying = true, false
-                if flyConn then flyConn:Disconnect(); flyConn = nil end
+                if flyConn then pcall(function() flyConn:Disconnect() end); flyConn = nil end
                 return
             end
             if a >= 1 then
                 arrived, flying = true, false
-                if flyConn then flyConn:Disconnect(); flyConn = nil end
+                if flyConn then pcall(function() flyConn:Disconnect() end); flyConn = nil end
             end
         end)
         while flying and token == flyToken do task.wait() end
@@ -651,6 +667,15 @@ local function build()
             if not rec then
                 rec = buildEsp(inst, col, data.text, tracers)
                 store[inst] = rec
+            end
+            -- FIX: трассеры, включённые на лету
+            if tracers and not rec.tr then
+                rec.tr = new("Frame", tracerLayer)
+                rec.tr.AnchorPoint = Vector2.new(0.5, 0)
+                rec.tr.BackgroundColor3 = col
+                rec.tr.BorderSizePixel = 0; rec.tr.ZIndex = 1
+            elseif not tracers and rec.tr then
+                rec.tr:Destroy(); rec.tr = nil
             end
             rec.text.Text = data.text
             if showHp then
@@ -779,6 +804,9 @@ local function build()
         if not part then return end
         local goalPos = part.Position
         if state.aim.predict and hr then goalPos = goalPos + hr.AssemblyLinearVelocity * 0.12 end
+        -- FIX: защита от zero-length CFrame
+        local delta = goalPos - cam.CFrame.Position
+        if delta.Magnitude < 0.05 then return end
         local goal = CFrame.new(cam.CFrame.Position, goalPos)
         cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(state.aim.smooth * dt * 60, 0, 1))
         aimTargetRoot = hr
@@ -913,12 +941,10 @@ local function build()
         safe(aimStep, dt)
     end))
 
-    -- анти-AFK с откатами
+    -- FIX: VirtualUser — это СЕРВИС, не Instance.new
     local vu
     pcall(function()
-        local svc = game:GetService("VirtualUser")
-        vu = Instance.new("VirtualUser")
-        vu.Parent = svc
+        vu = game:GetService("VirtualUser")
     end)
     track(player.Idled:Connect(function()
         if not state.toggles.antiAfk then return end
@@ -1138,7 +1164,7 @@ local function build()
             rowToggle("Анти-AFK", "не кикает за простой", function() return state.toggles.antiAfk end,
                 function(v) state.toggles.antiAfk = v end)
             info("Клавиши", "RShift меню · F фарм · E esp · Q аим")
-            info("Версия", "v9 SAFE")
+            info("Версия", "v9.1 FIX")
             button("Выгрузить", function() genv.SektoraUnload() end)
         end
     end
@@ -1262,7 +1288,7 @@ end
 local ok, err = xpcall(build, function(e) return tostring(e) .. "\n" .. debug.traceback() end)
 
 if ok then
-    print("[SEKTORA] v9 запущен · RShift меню · F фарм · E esp · Q аим")
+    print("[SEKTORA] v9.1 FIX запущен · RShift меню · F фарм · E esp · Q аим")
 else
     warn("[SEKTORA] ОШИБКА: " .. err)
     local fg = new("ScreenGui", playerGui)
@@ -1286,4 +1312,3 @@ else
     l.TextWrapped = true
     l.Text = "SEKTORA CRASH\n\n" .. err
 end
-```
