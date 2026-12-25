@@ -1,90 +1,151 @@
-if getgenv().SektoraUnload then
-    pcall(getgenv().SektoraUnload)
-end
+```lua
+--[[
+    SECTORS.Lua (VNMA) — v6 // OVERDRIVE
+    Engine rewrite: bezier flight, spatial-grid scanner, diff-based ESP
+    (small/large chests, loot, players), persistence, HUD, blacklist, retries.
+]]
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
-local VirtualUser = game:GetService("VirtualUser")
+if getgenv().SektoraUnload then pcall(getgenv().SektoraUnload) end
 
-local player = Players.LocalPlayer
+local Players            = game:GetService("Players")
+local UserInputService   = game:GetService("UserInputService")
+local RunService         = game:GetService("RunService")
+local CollectionService  = game:GetService("CollectionService")
+local HttpService        = game:GetService("HttpService")
+local VirtualUser        = game:GetService("VirtualUser")
+
+local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- ==================== КОНФИГ ====================
+-- ======================================================================
+-- CONFIG
+-- ======================================================================
 local CONFIG = {
-    Title = "SEKTORA",
-    Subtitle = "CHEST FARM v5 · ENGINE REWRITE",
-    Accent = Color3.fromRGB(71, 151, 255),
-    Background = Color3.fromRGB(13, 17, 25),
-    Panel = Color3.fromRGB(22, 28, 39),
-    Panel2 = Color3.fromRGB(29, 37, 51),
-    Text = Color3.fromRGB(238, 243, 250),
-    Muted = Color3.fromRGB(139, 151, 170),
-    Good = Color3.fromRGB(77, 201, 139),
-    Warning = Color3.fromRGB(255, 190, 80),
-    Bad = Color3.fromRGB(232, 92, 92),
-    FlySpeed = 22,          -- studs/s
-    MaxDistance = 400,
-    ScanInterval = 0.55,
-    ChestCooldown = 6,
-    LootCooldown = 2,
-    Keybind = Enum.KeyCode.RightShift,
+    Title = "SEKTORA", Subtitle = "OVERDRIVE v6",
+    Accent   = Color3.fromRGB(71, 151, 255),
+    Bg       = Color3.fromRGB(12, 15, 22),
+    Panel    = Color3.fromRGB(21, 26, 36),
+    Panel2   = Color3.fromRGB(29, 36, 50),
+    Text     = Color3.fromRGB(238, 243, 250),
+    Muted    = Color3.fromRGB(134, 147, 167),
+    Good     = Color3.fromRGB(77, 201, 139),
+    Warn     = Color3.fromRGB(255, 190, 80),
+    Bad      = Color3.fromRGB(232, 92, 92),
+    Player   = Color3.fromRGB(90, 220, 255),
+    SmallChest = Color3.fromRGB(255, 214, 90),
+    LargeChest = Color3.fromRGB(255, 118, 60),
+
+    FlySpeed = 26, MaxDistance = 400, ScanInterval = 0.5,
+    ChestCooldown = 5, LootCooldown = 1.5, ArrivalOffset = 3.2,
+    LargeChestSize = 7, BezierLift = 0.35, BezierMaxLift = 42,
+    CellSize = 64, MaxTargets = 80,
+    KeyMenu = Enum.KeyCode.RightShift,
+    KeyFarm = Enum.KeyCode.F,
+    KeyEsp  = Enum.KeyCode.E,
     Sectors = {"N", "S", "E", "W"},
+    File = "sektora_v6.json",
 }
 
-local RARITY_COLORS = {
-    [0] = Color3.fromRGB(150, 160, 175),
-    [1] = Color3.fromRGB(120, 200, 150),
-    [2] = Color3.fromRGB(90, 170, 255),
-    [3] = Color3.fromRGB(190, 130, 255),
-    [4] = Color3.fromRGB(255, 200, 90),
-    [5] = Color3.fromRGB(255, 90, 140),
+local RARITY = {
+    { level = 0, label = "Ур.0 · Обычный",     kw = {"common","обычн","normal","wood","дерев"} },
+    { level = 1, label = "Ур.1 · Необычный",   kw = {"uncommon","необычн","stone","камен"} },
+    { level = 2, label = "Ур.2 · Редкий",      kw = {"rare","редк","copper","медь","iron","желез"} },
+    { level = 3, label = "Ур.3 · Эпический",   kw = {"epic","эпич","gold","золот","sulfur","сер"} },
+    { level = 4, label = "Ур.4 · Легендарный", kw = {"legendary","легенд","diamond","алмаз"} },
+    { level = 5, label = "Ур.5 · Мифический",  kw = {"mythic","мифич","myth"} },
+}
+local RCOLOR = {
+    [0] = Color3.fromRGB(150,160,175), [1] = Color3.fromRGB(120,200,150),
+    [2] = Color3.fromRGB(90,170,255),  [3] = Color3.fromRGB(190,130,255),
+    [4] = Color3.fromRGB(255,200,90),  [5] = Color3.fromRGB(255,90,140),
 }
 
-local RARITY_CONFIG = {
-    { level = 0, label = "Ур. 0 — Обычный",     keywords = {"common", "обычн", "normal", "wood", "дерев"} },
-    { level = 1, label = "Ур. 1 — Необычный",   keywords = {"uncommon", "необычн", "stone", "камен"} },
-    { level = 2, label = "Ур. 2 — Редкий",      keywords = {"rare", "редк", "copper", "медь", "iron", "желез"} },
-    { level = 3, label = "Ур. 3 — Эпический",   keywords = {"epic", "эпич", "gold", "золот", "sulfur", "сер"} },
-    { level = 4, label = "Ур. 4 — Легендарный", keywords = {"legendary", "легенд", "diamond", "алмаз"} },
-    { level = 5, label = "Ур. 5 — Мифический",  keywords = {"mythic", "мифич", "myth"} },
-}
+local CHEST_KW = {"chest","сундук","barrel","бочка","crate","ящик","case","locker"}
+local LOOT_KW  = {"ore","руд","loot","лут","drop","дроп","pickup","gem","кристалл"}
+local SELL_KW  = {"sell","прода","shop","магазин","trader","торгов"}
 
-local CHEST_KEYWORDS = {"chest", "сундук", "barrel", "бочка", "crate", "ящик"}
-local LOOT_KEYWORDS  = {"ore", "руд", "loot", "лут", "drop", "дроп", "pickup"}
-local SELL_KEYWORDS  = {"sell", "прода", "shop", "магазин", "trader", "торгов"}
-
--- ==================== СОСТОЯНИЕ ====================
+-- ======================================================================
+-- STATE
+-- ======================================================================
 local state = {
-    toggles = { farm = false, esp = false, antiAfk = true },
-    rarityEnabled = {},
-    flySpeed = CONFIG.FlySpeed,
-    maxDistance = CONFIG.MaxDistance,
-    selectedSector = 1,
-    minimized = false,
-    farmActive = false,
-    candidates = {},
-    cooldowns = {},
-    esp = {},
-    lastScan = 0,
-    stats = { chests = 0, loot = 0, startedAt = os.clock() },
+    toggles = {
+        farm = false, espChestSmall = true, espChestLarge = true,
+        espLoot = false, espPlayers = false, hud = true, antiAfk = true,
+        autoSell = false,
+    },
+    rarity = {}, flySpeed = CONFIG.FlySpeed, maxDistance = CONFIG.MaxDistance,
+    sector = 1, minimized = false, farmActive = false,
+    targets = {}, cooldowns = {}, blacklist = {},
+    lastScan = 0, lastPlayerScan = 0,
+    stats = { chests = 0, loot = 0, fails = 0, startedAt = os.clock() },
+    chestsSinceSell = 0,
 }
-for _, r in ipairs(RARITY_CONFIG) do
-    state.rarityEnabled[r.level] = (r.level >= 2)
+for _, r in ipairs(RARITY) do state.rarity[r.level] = (r.level >= 2) end
+
+local conns = {}
+local function track(c) table.insert(conns, c); return c end
+local function safe(fn, ...)
+    local ok, res = pcall(fn, ...)
+    if not ok then warn("[SEKTORA] " .. tostring(res)) end
+    return ok, res
 end
 
-local connections = {}
-local function track(conn)
-    table.insert(connections, conn)
-    return conn
+-- ======================================================================
+-- PERSISTENCE
+-- ======================================================================
+local function saveConfig()
+    if not writefile then return end
+    safe(function()
+        writefile(CONFIG.File, HttpService:JSONEncode({
+            flySpeed = state.flySpeed, maxDistance = state.maxDistance,
+            rarity = state.rarity, toggles = state.toggles, sector = state.sector,
+        }))
+    end)
 end
 
--- ==================== УДАЛЕНИЕ СТАРОГО ====================
+local function loadConfig()
+    if not (isfile and readfile and isfile(CONFIG.File)) then return end
+    safe(function()
+        local d = HttpService:JSONDecode(readfile(CONFIG.File))
+        if type(d) ~= "table" then return end
+        state.flySpeed = tonumber(d.flySpeed) or state.flySpeed
+        state.maxDistance = tonumber(d.maxDistance) or state.maxDistance
+        state.sector = tonumber(d.sector) or state.sector
+        if type(d.rarity) == "table" then
+            for k, v in pairs(d.rarity) do state.rarity[tonumber(k)] = v and true or false end
+        end
+        if type(d.toggles) == "table" then
+            for k, v in pairs(d.toggles) do
+                if state.toggles[k] ~= nil then state.toggles[k] = v and true or false end
+            end
+        end
+    end)
+end
+loadConfig()
+
+-- ======================================================================
+-- UTIL
+-- ======================================================================
+local function kw(name, list)
+    local l = name:lower()
+    for _, k in ipairs(list) do if l:find(k, 1, true) then return true end end
+    return false
+end
+
+local function root()
+    local c = player.Character
+    return c and c:FindFirstChild("HumanoidRootPart"), c
+end
+
+local function fmt(n) return n >= 1000 and string.format("%.1fk", n / 1000) or tostring(math.floor(n)) end
+local function dist(a, b) return (a - b).Magnitude end
+
+-- ======================================================================
+-- GUI SHELL
+-- ======================================================================
 local old = playerGui:FindFirstChild("SektoraRedesigned")
 if old then old:Destroy() end
 
--- ==================== GUI ====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "SektoraRedesigned"
 gui.ResetOnSpawn = false
@@ -93,96 +154,50 @@ gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
-local function corner(object, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 10)
-    c.Parent = object
-    return c
+local function corner(o, r)
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = o; return c
 end
-
-local function stroke(object, color, transparency)
-    local s = Instance.new("UIStroke")
-    s.Color = color or Color3.fromRGB(54, 68, 89)
-    s.Transparency = transparency or 0
-    s.Thickness = 1
-    s.Parent = object
-    return s
+local function stroke(o, col, tr)
+    local s = Instance.new("UIStroke"); s.Color = col or CONFIG.Panel2
+    s.Transparency = tr or 0; s.Thickness = 1; s.Parent = o; return s
 end
-
-local function label(parent, text, size, color, font)
-    local item = Instance.new("TextLabel")
-    item.BackgroundTransparency = 1
-    item.Text = text
-    item.TextColor3 = color or CONFIG.Text
-    item.TextSize = size or 14
-    item.Font = font or Enum.Font.Gotham
-    item.TextXAlignment = Enum.TextXAlignment.Left
-    item.TextYAlignment = Enum.TextYAlignment.Center
-    item.Parent = parent
-    return item
+local function label(p, t, sz, col, f)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1; l.Text = t; l.TextColor3 = col or CONFIG.Text
+    l.TextSize = sz or 14; l.Font = f or Enum.Font.Gotham
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextYAlignment = Enum.TextYAlignment.Center
+    l.Parent = p; return l
 end
 
 local main = Instance.new("Frame")
-main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.Position = UDim2.fromScale(0.5, 0.5)
-main.Size = UDim2.fromOffset(360, 500)
-main.BackgroundColor3 = CONFIG.Background
+main.Size = UDim2.fromOffset(372, 520)
+main.BackgroundColor3 = CONFIG.Bg
 main.BorderSizePixel = 0
 main.Parent = gui
 corner(main, 16)
-stroke(main, Color3.fromRGB(56, 83, 119), 0.15)
+stroke(main, Color3.fromRGB(56, 83, 119), 0.2)
 
-local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MinSize = Vector2.new(290, 330)
-sizeConstraint.MaxSize = Vector2.new(440, 620)
-sizeConstraint.Parent = main
+local sc = Instance.new("UISizeConstraint")
+sc.MinSize = Vector2.new(300, 340); sc.MaxSize = Vector2.new(560, 780); sc.Parent = main
 
-local uiscale = Instance.new("UIScale")
-uiscale.Parent = main
-
-local function updateScale()
-    local camera = workspace.CurrentCamera
-    if not camera then return end
-    local vp = camera.ViewportSize
-    uiscale.Scale = math.clamp(math.min(vp.X / 420, vp.Y / 560), 0.72, 1)
+local us = Instance.new("UIScale"); us.Parent = main
+local function rescale()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local v = cam.ViewportSize
+    us.Scale = math.clamp(math.min(v.X / 430, v.Y / 590), 0.7, 1)
 end
-updateScale()
+rescale()
 if workspace.CurrentCamera then
-    track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
+    track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale))
 end
 
--- тост-уведомления
-local toastHolder = Instance.new("Frame")
-toastHolder.Size = UDim2.new(1, 0, 0, 40)
-toastHolder.Position = UDim2.new(0, 0, 1, 8)
-toastHolder.BackgroundTransparency = 1
-toastHolder.Parent = main
-
-local function toast(text, color)
-    local t = Instance.new("TextLabel")
-    t.Size = UDim2.new(1, -24, 0, 30)
-    t.Position = UDim2.fromOffset(12, 0)
-    t.BackgroundColor3 = CONFIG.Panel2
-    t.BackgroundTransparency = 0.05
-    t.Text = " " .. text
-    t.TextXAlignment = Enum.TextXAlignment.Left
-    t.TextColor3 = color or CONFIG.Text
-    t.TextSize = 11
-    t.Font = Enum.Font.GothamMedium
-    t.Parent = toastHolder
-    corner(t, 8)
-    stroke(t, color or CONFIG.Accent, 0.5)
-    task.delay(1.8, function()
-        t:TweenBackgroundColor3?()
-        if t and t.Parent then t:Destroy() end
-    end)
-end
-
--- заголовок
+-- header
 local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 68)
+header.Size = UDim2.new(1, 0, 0, 66)
 header.BackgroundColor3 = CONFIG.Panel
 header.BorderSizePixel = 0
 header.Parent = main
@@ -194,30 +209,37 @@ accent.BackgroundColor3 = CONFIG.Accent
 accent.BorderSizePixel = 0
 accent.Parent = header
 
-local brand = label(header, CONFIG.Title, 19, CONFIG.Text, Enum.Font.GothamBold)
-brand.Position = UDim2.fromOffset(16, 10)
-brand.Size = UDim2.new(1, -90, 0, 25)
-
-local subtitle = label(header, CONFIG.Subtitle, 9, CONFIG.Muted, Enum.Font.GothamMedium)
-subtitle.Position = UDim2.fromOffset(17, 37)
-subtitle.Size = UDim2.new(1, -90, 0, 16)
+label(header, CONFIG.Title, 19, CONFIG.Text, Enum.Font.GothamBold).Position = UDim2.fromOffset(16, 9)
+local sub = label(header, CONFIG.Subtitle, 9, CONFIG.Muted, Enum.Font.GothamMedium)
+sub.Position = UDim2.fromOffset(17, 36)
 
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(34, 30)
-minimize.Position = UDim2.new(1, -46, 0, 18)
+minimize.Position = UDim2.new(1, -46, 0, 17)
 minimize.BackgroundColor3 = CONFIG.Panel2
 minimize.Text = "—"
 minimize.TextColor3 = CONFIG.Text
 minimize.TextSize = 17
 minimize.Font = Enum.Font.GothamBold
+minimize.AutoButtonColor = false
 minimize.Parent = header
 corner(minimize, 8)
 
--- навигация
+-- HUD
+local hud = Instance.new("Frame")
+hud.Size = UDim2.new(1, 0, 0, 26)
+hud.Position = UDim2.new(0, 0, 0, 70)
+hud.BackgroundTransparency = 1
+hud.Parent = main
+
+local hudText = label(hud, "", 10, CONFIG.Muted, Enum.Font.GothamMedium)
+hudText.Size = UDim2.new(1, -24, 1, 0)
+hudText.Position = UDim2.fromOffset(12, 0)
+
+-- nav
 local nav = Instance.new("ScrollingFrame")
-nav.Name = "Navigation"
-nav.Position = UDim2.fromOffset(10, 78)
-nav.Size = UDim2.new(1, -20, 0, 38)
+nav.Position = UDim2.fromOffset(10, 98)
+nav.Size = UDim2.new(1, -20, 0, 36)
 nav.BackgroundTransparency = 1
 nav.BorderSizePixel = 0
 nav.ScrollBarThickness = 2
@@ -225,20 +247,18 @@ nav.ScrollingDirection = Enum.ScrollingDirection.X
 nav.CanvasSize = UDim2.new(0, 0, 0, 0)
 nav.Parent = main
 
-local navLayout = Instance.new("UIListLayout")
-navLayout.FillDirection = Enum.FillDirection.Horizontal
-navLayout.Padding = UDim.new(0, 6)
-navLayout.SortOrder = Enum.SortOrder.LayoutOrder
-navLayout.Parent = nav
-track(navLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    nav.CanvasSize = UDim2.fromOffset(navLayout.AbsoluteContentSize.X + 4, 0)
+local nl = Instance.new("UIListLayout")
+nl.FillDirection = Enum.FillDirection.Horizontal
+nl.Padding = UDim.new(0, 6)
+nl.Parent = nav
+track(nl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    nav.CanvasSize = UDim2.fromOffset(nl.AbsoluteContentSize.X + 4, 0)
 end))
 
--- тело
+-- body
 local body = Instance.new("ScrollingFrame")
-body.Name = "Page"
-body.Position = UDim2.fromOffset(12, 125)
-body.Size = UDim2.new(1, -24, 1, -175)
+body.Position = UDim2.fromOffset(12, 142)
+body.Size = UDim2.new(1, -24, 1, -156)
 body.BackgroundTransparency = 1
 body.BorderSizePixel = 0
 body.ScrollBarThickness = 3
@@ -246,29 +266,67 @@ body.ScrollBarImageColor3 = CONFIG.Accent
 body.CanvasSize = UDim2.new(0, 0, 0, 0)
 body.Parent = main
 
-local bodyLayout = Instance.new("UIListLayout")
-bodyLayout.Padding = UDim.new(0, 9)
-bodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
-bodyLayout.Parent = body
-track(bodyLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    body.CanvasSize = UDim2.fromOffset(0, bodyLayout.AbsoluteContentSize.Y + 12)
+local bl = Instance.new("UIListLayout")
+bl.Padding = UDim.new(0, 8)
+bl.Parent = body
+track(bl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    body.CanvasSize = UDim2.fromOffset(0, bl.AbsoluteContentSize.Y + 12)
 end))
 
 local function clearBody()
-    for _, child in ipairs(body:GetChildren()) do
-        if child ~= bodyLayout then child:Destroy() end
+    for _, c in ipairs(body:GetChildren()) do
+        if c ~= bl then c:Destroy() end
     end
 end
 
-local function sectionTitle(text)
-    local t = label(body, text, 12, CONFIG.Muted, Enum.Font.GothamBold)
-    t.Size = UDim2.new(1, -4, 0, 22)
-    return t
+-- resize grip
+local grip = Instance.new("Frame")
+grip.Size = UDim2.fromOffset(16, 16)
+grip.Position = UDim2.new(1, -20, 1, -20)
+grip.BackgroundColor3 = CONFIG.Panel2
+grip.BorderSizePixel = 0
+grip.Parent = main
+corner(grip, 4)
+
+-- toast
+local toastFrame = Instance.new("Frame")
+toastFrame.Size = UDim2.new(1, -24, 0, 28)
+toastFrame.Position = UDim2.new(0, 12, 1, -34)
+toastFrame.BackgroundColor3 = CONFIG.Panel2
+toastFrame.BackgroundTransparency = 1
+toastFrame.Parent = main
+corner(toastFrame, 8)
+
+local toastLabel = label(toastFrame, "", 11, CONFIG.Text, Enum.Font.GothamMedium)
+toastLabel.Size = UDim2.new(1, -16, 1, 0)
+toastLabel.Position = UDim2.fromOffset(8, 0)
+
+local toastToken = 0
+local function toast(text, col)
+    toastToken += 1
+    local my = toastToken
+    toastFrame.BackgroundTransparency = 0.05
+    toastLabel.Text = text
+    toastLabel.TextColor3 = col or CONFIG.Text
+    task.delay(2, function()
+        if my == toastToken then
+            toastFrame.BackgroundTransparency = 1
+            toastLabel.Text = ""
+        end
+    end)
 end
 
-local function card(height)
+-- ======================================================================
+-- COMPONENTS
+-- ======================================================================
+local function section(t)
+    local l = label(body, t, 11, CONFIG.Muted, Enum.Font.GothamBold)
+    l.Size = UDim2.new(1, -4, 0, 20)
+end
+
+local function card(h)
     local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, -4, 0, height or 54)
+    f.Size = UDim2.new(1, -4, 0, h or 52)
     f.BackgroundColor3 = CONFIG.Panel
     f.BorderSizePixel = 0
     f.Parent = body
@@ -276,267 +334,226 @@ local function card(height)
     return f
 end
 
-local function infoCard(titleText, detailText, color)
-    local f = card(66)
-    local t = label(f, titleText, 14, color or CONFIG.Text, Enum.Font.GothamSemibold)
-    t.Position = UDim2.fromOffset(13, 7)
-    t.Size = UDim2.new(1, -26, 0, 22)
-    local d = label(f, detailText, 11, CONFIG.Muted)
-    d.Position = UDim2.fromOffset(13, 31)
-    d.Size = UDim2.new(1, -26, 0, 22)
-    return f
+local function info(title, detail, col)
+    local f = card(64)
+    label(f, title, 13, col or CONFIG.Text, Enum.Font.GothamSemibold).Position = UDim2.fromOffset(13, 7)
+    local d = label(f, detail, 10, CONFIG.Muted)
+    d.Position = UDim2.fromOffset(13, 30)
+    d.Size = UDim2.new(1, -26, 0, 20)
 end
 
-local function toggleRow(titleText, detailText, key, callback)
-    local f = card(62)
-    local t = label(f, titleText, 13, CONFIG.Text, Enum.Font.GothamSemibold)
-    t.Position = UDim2.fromOffset(12, 7)
-    t.Size = UDim2.new(1, -82, 0, 22)
-    local d = label(f, detailText or "", 10, CONFIG.Muted)
-    d.Position = UDim2.fromOffset(12, 31)
-    d.Size = UDim2.new(1, -82, 0, 18)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.fromOffset(48, 27)
-    button.Position = UDim2.new(1, -60, 0.5, -13)
-    button.BackgroundColor3 = state.toggles[key] and CONFIG.Good or CONFIG.Panel2
-    button.Text = state.toggles[key] and "ВКЛ" or "ВЫКЛ"
-    button.TextColor3 = CONFIG.Text
-    button.TextSize = 9
-    button.Font = Enum.Font.GothamBold
-    button.AutoButtonColor = false
-    button.Parent = f
-    corner(button, 8)
-    button.Activated:Connect(function()
+local function toggleRow(title, detail, key, cb)
+    local f = card(60)
+    local t = label(f, title, 12, CONFIG.Text, Enum.Font.GothamSemibold)
+    t.Position = UDim2.fromOffset(12, 6); t.Size = UDim2.new(1, -82, 0, 20)
+    local d = label(f, detail or "", 9, CONFIG.Muted)
+    d.Position = UDim2.fromOffset(12, 29); d.Size = UDim2.new(1, -82, 0, 18)
+
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(48, 26)
+    b.Position = UDim2.new(1, -60, 0.5, -13)
+    b.BackgroundColor3 = state.toggles[key] and CONFIG.Good or CONFIG.Panel2
+    b.Text = state.toggles[key] and "ВКЛ" or "ВЫКЛ"
+    b.TextColor3 = CONFIG.Text; b.TextSize = 9; b.Font = Enum.Font.GothamBold
+    b.AutoButtonColor = false; b.Parent = f
+    corner(b, 8)
+    b.Activated:Connect(function()
         state.toggles[key] = not state.toggles[key]
-        button.Text = state.toggles[key] and "ВКЛ" or "ВЫКЛ"
-        button.BackgroundColor3 = state.toggles[key] and CONFIG.Good or CONFIG.Panel2
-        if callback then callback(state.toggles[key]) end
+        b.Text = state.toggles[key] and "ВКЛ" or "ВЫКЛ"
+        b.BackgroundColor3 = state.toggles[key] and CONFIG.Good or CONFIG.Panel2
+        if cb then safe(cb, state.toggles[key]) end
+        saveConfig()
     end)
 end
 
-local function actionButton(text, callback)
+local function button(text, cb, col)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -4, 0, 42)
-    b.BackgroundColor3 = CONFIG.Panel2
-    b.Text = text
-    b.TextColor3 = CONFIG.Text
-    b.TextSize = 12
-    b.Font = Enum.Font.GothamSemibold
-    b.AutoButtonColor = false
+    b.Size = UDim2.new(1, -4, 0, 40)
+    b.BackgroundColor3 = col or CONFIG.Panel2
+    b.Text = text; b.TextColor3 = CONFIG.Text; b.TextSize = 12
+    b.Font = Enum.Font.GothamSemibold; b.AutoButtonColor = false
     b.Parent = body
-    corner(b, 10)
-    stroke(b, Color3.fromRGB(55, 71, 95), 0.35)
+    corner(b, 10); stroke(b, CONFIG.Panel2, 0.2)
     b.Activated:Connect(function()
-        local ok, err = pcall(callback)
+        local ok, err = pcall(cb)
         if not ok then toast("Ошибка: " .. tostring(err), CONFIG.Bad) end
     end)
     return b
 end
 
-local function rarityRow(cfg)
-    local f = card(44)
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.fromOffset(10, 10)
-    dot.Position = UDim2.new(0, 12, 0.5, -5)
-    dot.BackgroundColor3 = RARITY_COLORS[cfg.level] or CONFIG.Text
-    dot.BorderSizePixel = 0
-    dot.Parent = f
-    corner(dot, 5)
-
-    local t = label(f, cfg.label, 12, CONFIG.Text, Enum.Font.GothamMedium)
-    t.Position = UDim2.fromOffset(30, 0)
-    t.Size = UDim2.new(1, -94, 1, 0)
-
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(48, 26)
-    b.Position = UDim2.new(1, -60, 0.5, -13)
-    b.BackgroundColor3 = state.rarityEnabled[cfg.level] and CONFIG.Good or CONFIG.Panel2
-    b.Text = state.rarityEnabled[cfg.level] and "ВКЛ" or "ВЫКЛ"
-    b.TextColor3 = CONFIG.Text
-    b.TextSize = 9
-    b.Font = Enum.Font.GothamBold
-    b.AutoButtonColor = false
-    b.Parent = f
-    corner(b, 8)
-    b.Activated:Connect(function()
-        state.rarityEnabled[cfg.level] = not state.rarityEnabled[cfg.level]
-        b.Text = state.rarityEnabled[cfg.level] and "ВКЛ" or "ВЫКЛ"
-        b.BackgroundColor3 = state.rarityEnabled[cfg.level] and CONFIG.Good or CONFIG.Panel2
-    end)
+-- ======================================================================
+-- CLASSIFICATION
+-- ======================================================================
+local function isChest(o)
+    return kw(o.Name, CHEST_KW)
+        or CollectionService:HasTag(o, "Chest")
+        or CollectionService:HasTag(o, "Container")
 end
 
--- ==================== РЕДКОСТЬ / КЛАССИФИКАЦИЯ ====================
-local function matchKeywords(name, list)
-    local lower = name:lower()
-    for _, kw in ipairs(list) do
-        if lower:find(kw, 1, true) then return true end
+local function chestClass(part)
+    local model = part:FindFirstAncestorOfClass("Model")
+    local size = part.Size
+    if model then
+        local ok, _, sz = pcall(model.GetBoundingBox, model)
+        if ok and sz then size = sz end
     end
-    return false
+    return (math.max(size.X, size.Y, size.Z) >= CONFIG.LargeChestSize) and "large" or "small"
 end
 
-local function isChest(obj)
-    if matchKeywords(obj.Name, CHEST_KEYWORDS) then return true end
-    if CollectionService:HasTag(obj, "Chest") or CollectionService:HasTag(obj, "Container") then return true end
-    return false
-end
-
-local function rarityOf(obj)
-    local node = obj
-    local depth = 0
+local function rarityOf(o)
+    local node, depth = o, 0
     while node and node ~= workspace and depth < 4 do
-        for _, key in ipairs({"Rarity", "rarity", "Level", "level", "Tier", "tier", "RarityLevel"}) do
-            local v = node:GetAttribute(key)
+        for _, k in ipairs({"Rarity","rarity","Level","level","Tier","tier","RarityLevel"}) do
+            local v = node:GetAttribute(k)
             if v ~= nil then
-                if type(v) == "number" then
-                    return math.clamp(math.floor(v), 0, 5)
-                end
+                if type(v) == "number" then return math.clamp(math.floor(v), 0, 5) end
                 local s = tostring(v):lower()
-                for _, r in ipairs(RARITY_CONFIG) do
-                    for _, kw in ipairs(r.keywords) do
-                        if s:find(kw, 1, true) then return r.level end
-                    end
+                for _, r in ipairs(RARITY) do
+                    for _, kk in ipairs(r.kw) do if s:find(kk, 1, true) then return r.level end end
                 end
             end
         end
-        node = node.Parent
-        depth += 1
+        node = node.Parent; depth += 1
     end
-
-    local name = obj.Name:lower()
-    for _, r in ipairs(RARITY_CONFIG) do
-        for _, kw in ipairs(r.keywords) do
-            if name:find(kw, 1, true) then return r.level end
-        end
+    local n = o.Name:lower()
+    for _, r in ipairs(RARITY) do
+        for _, kk in ipairs(r.kw) do if n:find(kk, 1, true) then return r.level end end
     end
-
-    local n = name:match("lvl%s*(%d)") or name:match("level%s*(%d)") or name:match("tier%s*(%d)")
-    if n then return tonumber(n) end
-    return nil
+    local m = n:match("lvl%s*(%d)") or n:match("level%s*(%d)") or n:match("tier%s*(%d)")
+    return m and tonumber(m) or nil
 end
 
-local function findPrompt(obj)
-    local direct = obj:FindFirstChildOfClass("ProximityPrompt")
-    if direct then return direct end
-    local d = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+local function findPrompt(o)
+    local p = o:FindFirstChildOfClass("ProximityPrompt")
+    if p then return p end
+    local d = o:FindFirstChildWhichIsA("ProximityPrompt", true)
     if d then return d end
-    local parent = obj.Parent
-    local depth = 0
-    while parent and parent ~= workspace and depth < 3 do
-        local q = parent:FindFirstChildOfClass("ProximityPrompt")
+    local par, depth = o.Parent, 0
+    while par and par ~= workspace and depth < 3 do
+        local q = par:FindFirstChildOfClass("ProximityPrompt")
         if q then return q end
-        for _, ch in ipairs(parent:GetChildren()) do
-            if ch:IsA("ProximityPrompt") then return ch end
+        for _, c in ipairs(par:GetChildren()) do
+            if c:IsA("ProximityPrompt") then return c end
         end
-        parent = parent.Parent
-        depth += 1
+        par = par.Parent; depth += 1
     end
     return nil
 end
 
--- ==================== СКАНЕР + ESP ====================
-local function clearEsp()
-    for _, hl in pairs(state.esp) do
-        if hl then hl:Destroy() end
-    end
-    state.esp = {}
+-- ======================================================================
+-- SCANNER (spatial grid)
+-- ======================================================================
+local function cellKey(v)
+    return math.floor(v.X / CONFIG.CellSize) .. "|" .. math.floor(v.Y / CONFIG.CellSize)
+        .. "|" .. math.floor(v.Z / CONFIG.CellSize)
 end
 
-local function updateEsp()
-    clearEsp()
-    if not state.toggles.esp then return end
-    for _, c in ipairs(state.candidates) do
-        local color = c.isChest and CONFIG.Warning or (RARITY_COLORS[c.rarity] or CONFIG.Accent)
-        local hl = Instance.new("Highlight")
-        hl.FillColor = color
-        hl.FillTransparency = 0.6
-        hl.OutlineColor = color
-        hl.OutlineTransparency = 0.1
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Adornee = c.part
-        hl.Parent = gui
-        state.esp[c.part] = hl
-    end
-end
-
-local function cleanCooldowns()
-    if #state.candidates > 0 then
-        for part in pairs(state.cooldowns) do
-            if not part.Parent then state.cooldowns[part] = nil end
-        end
-    end
-end
-
-local function refreshCandidates(force)
+local function refreshTargets(force)
     local now = os.clock()
-    if not force and (now - state.lastScan) < CONFIG.ScanInterval then return end
+    if not force and now - state.lastScan < CONFIG.ScanInterval then return end
     state.lastScan = now
 
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hrp = root()
     if not hrp then return end
-    local origin = hrp.Position
-    local limit = state.maxDistance
+    local origin, limit = hrp.Position, state.maxDistance
 
-    local list = {}
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and obj.Parent and not obj:IsDescendantOf(char) then
-            local chest = isChest(obj)
-            local rarity = rarityOf(obj)
-            if chest or rarity then
-                local dist = (obj.Position - origin).Magnitude
-                if dist <= limit then
-                    table.insert(list, {
-                        part = obj,
-                        dist = dist,
-                        rarity = rarity or 0,
-                        isChest = chest,
-                    })
+    local grid = {}
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("BasePart") and o.Parent then
+            local chest = isChest(o)
+            local rar = chest and nil or rarityOf(o)
+            if chest or rar then
+                local model = o:FindFirstAncestorOfClass("Model")
+                local isChar = model and model:FindFirstChildOfClass("Humanoid")
+                if not isChar then
+                    local k = cellKey(o.Position)
+                    grid[k] = grid[k] or {}
+                    table.insert(grid[k], { part = o, chest = chest, rar = rar or 0,
+                        cls = chest and chestClass(o) or nil })
                 end
             end
         end
     end
-    table.sort(list, function(a, b) return a.dist < b.dist end)
 
-    local trimmed = {}
-    for i = 1, math.min(#list, 60) do trimmed[i] = list[i] end
-    state.candidates = trimmed
+    local list = {}
+    local seen = {}
+    local function harvest(k, dmin, dmax)
+        local b = grid[k]
+        if not b then return end
+        for _, c in ipairs(b) do
+            if not seen[c.part] then
+                local d = dist(c.part.Position, origin)
+                if d >= dmin and d <= dmax then
+                    seen[c.part] = true
+                    c.dist = d
+                    table.insert(list, c)
+                end
+            end
+        end
+    end
 
-    cleanCooldowns()
-    updateEsp()
+    local r = math.ceil(limit / CONFIG.CellSize)
+    local base = cellKey(origin)
+    local bx, by, bz = base:match("^(-?%d+)|(-?%d+)|(-?%d+)$")
+    bx, by, bz = tonumber(bx), tonumber(by), tonumber(bz)
+    if bx then
+        for x = -r, r do
+            for y = -r, r do
+                for z = -r, r do
+                    harvest(x .. "|" .. y .. "|" .. z, 0, limit)
+                end
+            end
+        end
+    end
+
+    table.sort(list, function(a, b)
+        if a.chest ~= b.chest then return a.chest end
+        if a.chest and a.cls ~= b.cls then return a.cls == "large" end
+        if not a.chest and a.rar ~= b.rar then return a.rar > b.rar end
+        return a.dist < b.dist
+    end)
+
+    local out = {}
+    for i = 1, math.min(#list, CONFIG.MaxTargets) do out[i] = list[i] end
+    state.targets = out
+
+    for part in pairs(state.blacklist) do
+        if not part.Parent then state.blacklist[part] = nil end
+    end
+    for part in pairs(state.cooldowns) do
+        if not part.Parent then state.cooldowns[part] = nil end
+    end
 end
 
--- ==================== ДВИЖОК ПОЛЁТА ====================
-local flyToken = 0
-local flyConn = nil
-local flying = false
+-- ======================================================================
+-- FLIGHT ENGINE (bezier + noclip + cancel)
+-- ======================================================================
+local flyToken, flyConn, flying = 0, nil, false
 
-local function restoreRoot()
-    local char = player.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
+local function restoreRig()
+    local hrp, char = root()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if root then
-        root.Anchored = false
-        root.CanCollide = true
+    if hrp then hrp.Anchored = false; hrp.CanCollide = true end
+    if char then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.CanCollide = true end
+        end
     end
     if hum then
         hum.PlatformStand = false
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Freefall) end)
+        safe(function() hum:ChangeState(Enum.HumanoidStateType.Freefall) end)
     end
 end
 
 local function cancelFlight()
     flyToken += 1
     flying = false
-    if flyConn then
-        flyConn:Disconnect()
-        flyConn = nil
-    end
-    restoreRoot()
+    if flyConn then flyConn:Disconnect(); flyConn = nil end
+    restoreRig()
 end
 
-local function flyTo(targetPos, speed)
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+local function flyTo(target, speed)
+    local hrp, char = root()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp or not hum then return false end
 
@@ -545,78 +562,220 @@ local function flyTo(targetPos, speed)
     flying = true
 
     local start = hrp.Position
-    local dist = (targetPos - start).Magnitude
-    if dist < 2 then
-        flying = false
-        return true
-    end
+    local d = dist(target, start)
+    if d < 2.5 then flying = false; return true end
 
-    local duration = math.max(dist / math.max(speed or state.flySpeed, 1), 0.06)
+    local lift = math.min(d * CONFIG.BezierLift, CONFIG.BezierMaxLift)
+    local ctrl = start:Lerp(target, 0.5) + Vector3.new(0, lift, 0)
+    local dur = math.max(d / math.max(speed or state.flySpeed, 1), 0.1)
+
     hrp.Anchored = true
     hrp.CanCollide = false
     hum.PlatformStand = true
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.CanCollide = false end
+    end
 
-    local elapsed = 0
+    local t, lastProgress, stuckAt = 0, 0, 0
+    local arrived = false
+
     flyConn = RunService.Heartbeat:Connect(function(dt)
         if token ~= flyToken then return end
-        local c = player.Character
-        local root = c and c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        elapsed += dt
-        local a = math.clamp(elapsed / duration, 0, 1)
-        local e = a < 0.5 and (2 * a * a) or (1 - ((-2 * a + 2) ^ 2) / 2)
-        root.CFrame = CFrame.new(start:Lerp(targetPos, e))
-        if a >= 1 then
+        local r, c = root()
+        if not r then return end
+
+        t += dt
+        local a = math.clamp(t / dur, 0, 1)
+        local e = a < 0.5 and (4 * a * a * a) or (1 - ((-2 * a + 2) ^ 3) / 2)
+        local u = 1 - e
+        local pos = (u * u) * start + (2 * u * e) * ctrl + (e * e) * target
+        r.CFrame = CFrame.new(pos)
+
+        if e > lastProgress + 0.002 then
+            lastProgress = e; stuckAt = t
+        elseif t - stuckAt > 0.6 and a < 1 then
+            r.CFrame = CFrame.new(target)
+            arrived = true
             flying = false
-            if flyConn then
-                flyConn:Disconnect()
-                flyConn = nil
-            end
+            if flyConn then flyConn:Disconnect(); flyConn = nil end
+            return
+        end
+
+        if a >= 1 then
+            arrived = true
+            flying = false
+            if flyConn then flyConn:Disconnect(); flyConn = nil end
         end
     end)
 
-    while flying and token == flyToken do
-        task.wait()
-    end
-
-    if token == flyToken then restoreRoot() end
-    return token == flyToken
+    while flying and token == flyToken do task.wait() end
+    if token == flyToken then restoreRig() end
+    return arrived
 end
 
--- ==================== ПРОМПТЫ ====================
-local function holdPrompt(prompt)
-    if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then return false end
+local function holdPrompt(p)
+    if not p or not p.Enabled then return false end
     local ok = pcall(function()
-        prompt:InputHoldBegin()
-        if prompt.HoldDuration > 0 then
-            task.wait(prompt.HoldDuration)
-        else
-            task.wait()
-        end
-        prompt:InputHoldEnd()
+        p:InputHoldBegin()
+        task.wait(math.max(p.HoldDuration, 0.05))
+        p:InputHoldEnd()
     end)
     return ok
 end
 
--- ==================== ОБРАБОТКА ЦЕЛИ ====================
-local function handleTarget(c)
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+-- ======================================================================
+-- ESP (diff based)
+-- ======================================================================
+local espStore = { small = {}, large = {}, loot = {}, players = {} }
+
+local function buildEsp(inst, col, text)
+    local hl = Instance.new("Highlight")
+    hl.FillColor = col
+    hl.FillTransparency = 0.62
+    hl.OutlineColor = col
+    hl.OutlineTransparency = 0.05
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Adornee = inst
+    hl.Parent = gui
+
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.fromOffset(120, 34)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 2.4, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = 800
+    bb.Adornee = inst
+    bb.Parent = gui
+
+    local tl = Instance.new("TextLabel")
+    tl.BackgroundTransparency = 1
+    tl.Size = UDim2.new(1, 0, 0, 16)
+    tl.TextColor3 = col
+    tl.TextStrokeTransparency = 0.4
+    tl.TextSize = 11
+    tl.Font = Enum.Font.GothamBold
+    tl.Text = text or ""
+    tl.Parent = bb
+
+    local hpBg = Instance.new("Frame")
+    hpBg.Size = UDim2.new(0.8, 0, 0, 4)
+    hpBg.Position = UDim2.new(0.1, 0, 0, 18)
+    hpBg.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    hpBg.BorderSizePixel = 0
+    hpBg.Parent = bb
+    corner(hpBg, 2)
+
+    local hp = Instance.new("Frame")
+    hp.Size = UDim2.new(1, 0, 1, 0)
+    hp.BackgroundColor3 = CONFIG.Good
+    hp.BorderSizePixel = 0
+    hp.Parent = hpBg
+    corner(hp, 2)
+
+    return { hl = hl, bb = bb, text = tl, hp = hp, hpBg = hpBg }
+end
+
+local function syncEsp(cat, wanted, col, showHp)
+    local store = espStore[cat]
+    for inst, rec in pairs(store) do
+        if not wanted[inst] then
+            rec.hl:Destroy(); rec.bb:Destroy()
+            store[inst] = nil
+        end
+    end
+    for inst, data in pairs(wanted) do
+        local rec = store[inst]
+        if not rec then
+            rec = buildEsp(inst, col, data.text)
+            store[inst] = rec
+        end
+        if rec.text then rec.text.Text = data.text end
+        if showHp then
+            rec.hpBg.Visible = true
+            rec.hp.Size = UDim2.new(math.clamp(data.hp or 1, 0, 1), 0, 1, 0)
+            rec.hp.BackgroundColor3 = (data.hp or 1) > 0.5 and CONFIG.Good or CONFIG.Bad
+        else
+            rec.hpBg.Visible = false
+        end
+    end
+end
+
+local function updateEsp()
+    local hrp = root()
+    if not hrp then return end
+    local origin = hrp.Position
+
+    local small, large, loot, players = {}, {}, {}, {}
+
+    if state.toggles.espChestSmall or state.toggles.espChestLarge or state.toggles.espLoot then
+        for _, c in ipairs(state.targets) do
+            if c.chest then
+                if c.cls == "large" and state.toggles.espChestLarge then
+                    large[c.part] = { text = string.format("БОЛЬШОЙ [%d]", math.floor(c.dist)) }
+                elseif c.cls == "small" and state.toggles.espChestSmall then
+                    small[c.part] = { text = string.format("сундук [%d]", math.floor(c.dist)) }
+                end
+            elseif state.toggles.espLoot and state.rarity[c.rar] then
+                loot[c.part] = { text = string.format("Ур.%d [%d]", c.rar, math.floor(c.dist)) }
+            end
+        end
+    end
+
+    if state.toggles.espPlayers then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p.Character then
+                local h = p.Character:FindFirstChildOfClass("Humanoid")
+                local hr = p.Character:FindFirstChild("HumanoidRootPart")
+                if h and hr and h.Health > 0 then
+                    players[hr] = {
+                        text = string.format("%s [%d]", p.DisplayName, math.floor(dist(hr.Position, origin))),
+                        hp = h.Health / math.max(h.MaxHealth, 1),
+                    }
+                end
+            end
+        end
+    end
+
+    syncEsp("small", small, CONFIG.SmallChest, false)
+    syncEsp("large", large, CONFIG.LargeChest, false)
+    syncEsp("loot", loot, CONFIG.Accent, false)
+    syncEsp("players", players, CONFIG.Player, true)
+end
+
+local function clearEsp()
+    for cat in pairs(espStore) do
+        for inst, rec in pairs(espStore[cat]) do
+            rec.hl:Destroy(); rec.bb:Destroy()
+        end
+        espStore[cat] = {}
+    end
+end
+
+-- ======================================================================
+-- ACTION
+-- ======================================================================
+local function handle(c)
+    local hrp = root()
     if not hrp then return false end
+    if dist(c.part.Position, hrp.Position) > state.maxDistance * 1.4 then return false end
 
-    if (c.part.Position - hrp.Position).Magnitude > state.maxDistance then return false end
+    local ok = flyTo(c.part.Position + Vector3.new(0, CONFIG.ArrivalOffset, 0), state.flySpeed)
+    if not ok then
+        state.stats.fails += 1
+        local bl = state.blacklist[c.part] or 0
+        state.blacklist[c.part] = bl + 1
+        if bl >= 3 then state.cooldowns[c.part] = os.clock() + 8 end
+        return false
+    end
 
-    local arrived = flyTo(c.part.Position + Vector3.new(0, 3, 0), state.flySpeed)
-    if not arrived then return false end
-    task.wait(0.08)
-
+    task.wait(0.07)
     local prompt = findPrompt(c.part)
     if prompt and prompt.Enabled then
         holdPrompt(prompt)
-        if c.isChest then
+        if c.chest then
             state.stats.chests += 1
-            task.wait(0.45)       -- ждём спавн лута
-            state.lastScan = 0    -- принудительный рескан
+            state.chestsSinceSell += 1
+            task.wait(0.4)
+            state.lastScan = 0
         else
             state.stats.loot += 1
         end
@@ -627,24 +786,21 @@ local function handleTarget(c)
     return false
 end
 
-local function pickTarget()
+local function pick()
     local now = os.clock()
-    for _, c in ipairs(state.candidates) do
+    for _, c in ipairs(state.targets) do
         local cd = state.cooldowns[c.part]
-        local ready = not cd or (now - cd) > (c.isChest and CONFIG.ChestCooldown or CONFIG.LootCooldown)
-        if ready then
-            if c.isChest and state.toggles.farm then
-                return c
-            elseif not c.isChest and state.rarityEnabled[c.rarity] then
-                return c
-            end
+        local ready = not cd or now - cd > (c.chest and CONFIG.ChestCooldown or CONFIG.LootCooldown)
+        if ready and not state.blacklist[c.part] then
+            if c.chest or state.rarity[c.rar] then return c end
         end
     end
     return nil
 end
 
--- ==================== ЦИКЛ ФАРМА ====================
-local farmThread = nil
+-- ======================================================================
+-- LOOPS
+-- ======================================================================
 local farmToken = 0
 
 local function stopFarm()
@@ -653,315 +809,372 @@ local function stopFarm()
     cancelFlight()
 end
 
+local function sellTrip()
+    local hrp = root()
+    if not hrp then return end
+    local best, bd = nil, math.huge
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("BasePart") and o.Parent and kw(o.Name, SELL_KW) then
+            local d = dist(o.Position, hrp.Position)
+            if d < bd then best, bd = o, d end
+        end
+    end
+    if not best then return false end
+    flyTo(best.Position + Vector3.new(0, CONFIG.ArrivalOffset, 0), state.flySpeed)
+    task.wait(0.15)
+    local p = findPrompt(best)
+    if p then holdPrompt(p); task.wait(0.3) end
+    return true
+end
+
 local function startFarm()
     stopFarm()
     state.farmActive = true
     local token = farmToken
-
-    farmThread = task.spawn(function()
+    task.spawn(function()
         while state.farmActive and token == farmToken do
-            local char = player.Character
+            local hrp, char = root()
             local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if not char or not char:FindFirstChild("HumanoidRootPart") or (hum and hum.Health <= 0) then
-                task.wait(0.5)
-                continue
+            if not hrp or (hum and hum.Health <= 0) then task.wait(0.4); continue end
+
+            if state.toggles.autoSell and state.chestsSinceSell >= 15 then
+                state.chestsSinceSell = 0
+                if sellTrip() then task.wait(0.3) end
             end
 
-            refreshCandidates()
-            local target = pickTarget()
-            if target then
-                handleTarget(target)
-            else
-                task.wait(0.3)
-            end
+            refreshTargets()
+            local target = pick()
+            if target then handle(target) else task.wait(0.25) end
         end
     end)
 end
 
--- ==================== ТЕЛЕПОРТ К ОБЪЕКТАМ ====================
-local function teleportToKeywords(keywords, labelText)
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-
-    local best, bestDist = nil, math.huge
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and obj.Parent and not obj:IsDescendantOf(char) then
-            if matchKeywords(obj.Name, keywords) then
-                local d = (obj.Position - hrp.Position).Magnitude
-                if d < bestDist then best, bestDist = obj, d end
-            end
-        end
-    end
-
-    if not best then
-        toast("Не найдено: " .. labelText, CONFIG.Warning)
-        return
-    end
-    toast(string.format("%s → %.0f studs", labelText, bestDist), CONFIG.Accent)
-    flyTo(best.Position + Vector3.new(0, 3, 0), state.flySpeed)
-end
-
--- ==================== АНТИ-AFK ====================
 local vu = Instance.new("VirtualUser")
 vu.Parent = game:GetService("VirtualUser")
 track(player.Idled:Connect(function()
     if state.toggles.antiAfk then
-        vu:CaptureController()
-        vu:ClickButton2(Vector2.new())
+        safe(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end)
     end
 end))
 
--- ==================== ВКЛАДКИ ====================
-local tabButtons = {}
-local activeTab = "Обзор"
-
-local function highlightTabs()
-    for name, btn in pairs(tabButtons) do
-        if name == activeTab then
-            btn.BackgroundColor3 = CONFIG.Accent
-        else
-            btn.BackgroundColor3 = CONFIG.Panel2
+task.spawn(function()
+    while gui.Parent do
+        task.wait(0.25)
+        if not state.toggles.espPlayers and #Players:GetPlayers() <= 1 then
+            syncEsp("players", {}, CONFIG.Player, true)
         end
-    end
-end
-
-local showTab
-
-showTab = function(tabName)
-    activeTab = tabName
-    highlightTabs()
-    clearBody()
-
-    if tabName == "Обзор" then
-        sectionTitle("СТАТУС")
-        infoCard("Фарм", state.toggles.farm and "АКТИВЕН" or "выключен",
-            state.toggles.farm and CONFIG.Good or CONFIG.Muted)
-        infoCard("ESP", state.toggles.esp and "включён" or "выключен",
-            state.toggles.esp and CONFIG.Accent or CONFIG.Muted)
-        local enabled = {}
-        for _, r in ipairs(RARITY_CONFIG) do
-            if state.rarityEnabled[r.level] then table.insert(enabled, tostring(r.level)) end
-        end
-        infoCard("Фильтр редкости", #enabled > 0 and ("Ур. " .. table.concat(enabled, ", ")) or "ничего не выбрано")
-        infoCard("Собрано", string.format("Сундуков: %d · Лута: %d", state.stats.chests, state.stats.loot))
-        local mins = math.floor((os.clock() - state.stats.startedAt) / 60)
-        infoCard("Сессия", string.format("%d мин · скорость %d · радиус %d",
-            mins, math.floor(state.flySpeed), math.floor(state.maxDistance)))
-
-    elseif tabName == "Фарм" then
-        sectionTitle("АВТОФАРМ")
-        toggleRow("Фарм сундуков + лута", "Полёт → открытие → сбор по фильтру", "farm", function(on)
-            if on then startFarm() else stopFarm() end
-        end)
-        toggleRow("ESP сундуков и лута", "Подсветка целей по цвету редкости", "esp", function()
-            if state.toggles.esp then refreshCandidates(true) else clearEsp() end
-        end)
-
-        sectionTitle("ФИЛЬТР РЕДКОСТИ ЛУТА")
-        for _, r in ipairs(RARITY_CONFIG) do
-            rarityRow(r)
-        end
-
-        sectionTitle("ДЕЙСТВИЯ")
-        actionButton("Сканировать сейчас", function()
-            refreshCandidates(true)
-            toast(string.format("Целей рядом: %d", #state.candidates), CONFIG.Accent)
-        end)
-        actionButton("Лог сканирования (консоль)", function()
-            local char = player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if not hrp then return end
-            print("=== [SEKTORA] ЛОГ СКАНИРОВАНИЯ ===")
-            local count = 0
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Parent and not obj:IsDescendantOf(char) then
-                    local d = (obj.Position - hrp.Position).Magnitude
-                    if d < 70 then
-                        print(string.format("%s | %s | %d studs | chest=%s | rarity=%s | prompt=%s",
-                            obj.Name, obj.ClassName, math.floor(d),
-                            tostring(isChest(obj)), tostring(rarityOf(obj)),
-                            tostring(findPrompt(obj) ~= nil)))
-                        count += 1
-                        if count >= 40 then break end
-                    end
-                end
-            end
-            print("=== [SEKTORA] конец ===")
-        end)
-        actionButton("Остановить фарм", function()
-            state.toggles.farm = false
-            stopFarm()
-            showTab("Фарм")
-        end)
-        actionButton("Сброс статистики", function()
-            state.stats.chests = 0
-            state.stats.loot = 0
-            state.stats.startedAt = os.clock()
-            state.cooldowns = {}
-            showTab("Фарм")
-        end)
-
-    elseif tabName == "Сектора" then
-        sectionTitle("СЕКТОРА")
-        infoCard("Текущий", CONFIG.Sectors[state.selectedSector] or "—")
-        actionButton("Телепорт в сектор", function()
-            local s = CONFIG.Sectors[state.selectedSector]
-            if s then
-                teleportToKeywords({s, "sector", "сектор"}, "Сектор " .. s)
-            end
-        end)
-        actionButton("Следующий сектор", function()
-            state.selectedSector = (state.selectedSector % #CONFIG.Sectors) + 1
-            showTab("Сектора")
-        end)
-        for i, s in ipairs(CONFIG.Sectors) do
-            actionButton(((i == state.selectedSector) and "✓ " or "○ ") .. s, function()
-                state.selectedSector = i
-                showTab("Сектора")
-            end)
-        end
-
-    elseif tabName == "Игрок" then
-        sectionTitle("ПРОФИЛЬ")
-        infoCard("Имя", player.Name)
-        infoCard("DisplayName", player.DisplayName)
-        infoCard("UserId", tostring(player.UserId))
-        sectionTitle("ПОЛЕЗНОЕ")
-        actionButton("Телепорт к зоне продажи", function()
-            teleportToKeywords(SELL_KEYWORDS, "Зона продажи")
-        end)
-        actionButton("Телепорт к сундуку", function()
-            teleportToKeywords(CHEST_KEYWORDS, "Сундук")
-        end)
-
-    elseif tabName == "Настройки" then
-        sectionTitle("СКОРОСТЬ ПОЛЁТА")
-        for _, v in ipairs({12, 22, 40, 70, 120}) do
-            actionButton(((math.floor(state.flySpeed) == v) and "✓ " or "") .. v .. " studs/s", function()
-                state.flySpeed = v
-                showTab("Настройки")
-                toast("Скорость: " .. v, CONFIG.Accent)
-            end)
-        end
-        sectionTitle("РАДИУС ПОИСКА")
-        for _, v in ipairs({150, 300, 400, 600, 900}) do
-            actionButton(((state.maxDistance == v) and "✓ " or "") .. v .. " studs", function()
-                state.maxDistance = v
-                state.lastScan = 0
-                showTab("Настройки")
-            end)
-        end
-        sectionTitle("ПРОЧЕЕ")
-        toggleRow("Анти-AFK", "Не выкидывает за простой", "antiAfk")
-        infoCard("Клавиша меню", tostring(CONFIG.Keybind.Name))
-        infoCard("Версия", "SEKTORA v5 · ENGINE REWRITE")
-        actionButton("Свернуть", function()
-            state.minimized = true
-            body.Visible = false
-            nav.Visible = false
-            toastHolder.Visible = false
-            main.Size = UDim2.fromOffset(360, 68)
-            minimize.Text = "+"
-        end)
-        actionButton("Выгрузить скрипт", function()
-            if getgenv().SektoraUnload then getgenv().SektoraUnload() end
-        end)
-    end
-end
-
-for index, tabName in ipairs({"Обзор", "Фарм", "Сектора", "Игрок", "Настройки"}) do
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.fromOffset(92, 32)
-    button.BackgroundColor3 = CONFIG.Panel2
-    button.Text = tabName
-    button.TextColor3 = CONFIG.Text
-    button.TextSize = 11
-    button.Font = Enum.Font.GothamSemibold
-    button.AutoButtonColor = false
-    button.LayoutOrder = index
-    button.Parent = nav
-    corner(button, 8)
-    button.Activated:Connect(function() showTab(tabName) end)
-    tabButtons[tabName] = button
-end
-
--- ==================== СВОРАЧИВАНИЕ ====================
-minimize.Activated:Connect(function()
-    state.minimized = not state.minimized
-    if state.minimized then
-        body.Visible = false
-        nav.Visible = false
-        toastHolder.Visible = false
-        main.Size = UDim2.fromOffset(360, 68)
-        minimize.Text = "+"
-    else
-        body.Visible = true
-        nav.Visible = true
-        toastHolder.Visible = true
-        main.Size = UDim2.fromOffset(360, 500)
-        minimize.Text = "—"
+        safe(updateEsp)
     end
 end)
 
--- ==================== ПЕРЕТАСКИВАНИЕ ====================
-local dragging = false
-local dragInput
-local dragStart
-local startPosition
+task.spawn(function()
+    while gui.Parent do
+        task.wait(1)
+        local cpm = state.stats.chests / math.max((os.clock() - state.stats.startedAt) / 60, 1)
+        hudText.Text = string.format("целей %d · сундуков %d · лут %d · %d/мин · фейлов %d",
+            #state.targets, state.stats.chests, state.stats.loot, math.floor(cpm), state.stats.fails)
+        hudText.TextColor3 = state.farmActive and CONFIG.Good or CONFIG.Muted
+    end
+end)
 
-track(header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+-- ======================================================================
+-- TABS
+-- ======================================================================
+local tabBtns = {}
+local currentTab = "Обзор"
+local showTab
+
+local function markTabs()
+    for n, b in pairs(tabBtns) do
+        b.BackgroundColor3 = (n == currentTab) and CONFIG.Accent or CONFIG.Panel2
+    end
+end
+
+showTab = function(name)
+    currentTab = name
+    markTabs()
+    clearBody()
+
+    if name == "Обзор" then
+        section("СОСТОЯНИЕ")
+        info("Фарм", state.farmActive and "АКТИВЕН" or "выключен", state.farmActive and CONFIG.Good or CONFIG.Muted)
+        local en = {}
+        for _, r in ipairs(RARITY) do if state.rarity[r.level] then table.insert(en, tostring(r.level)) end end
+        info("Фильтр лута", #en > 0 and ("Ур. " .. table.concat(en, ",")) or "пусто")
+        info("Собрано", string.format("сундуков %d · лута %d", state.stats.chests, state.stats.loot))
+        info("Профиль", string.format("скорость %d · радиус %d", math.floor(state.flySpeed), math.floor(state.maxDistance)))
+        info("Сессия", string.format("%d мин", math.floor((os.clock() - state.stats.startedAt) / 60)))
+
+    elseif name == "Фарм" then
+        section("АВТОФАРМ")
+        toggleRow("Фарм сундуков", "полёт → открытие → сбор по фильтру", "farm", function(on)
+            if on then startFarm() else stopFarm() end
+        end)
+        toggleRow("Авто-продажа", "слетать в зону продажи каждые 15 сундуков", "autoSell")
+        section("ESP")
+        toggleRow("Маленькие сундуки", "жёлтая подсветка", "espChestSmall")
+        toggleRow("Большие сундуки", "оранжевая подсветка + приоритет", "espChestLarge")
+        toggleRow("Лут по редкости", "подсветка предметов", "espLoot")
+        toggleRow("Игроки", "ник, дистанция, здоровье", "espPlayers")
+        section("ФИЛЬТР ЛУТА")
+        for _, r in ipairs(RARITY) do
+            local f = card(42)
+            local dot = Instance.new("Frame")
+            dot.Size = UDim2.fromOffset(10, 10)
+            dot.Position = UDim2.new(0, 12, 0.5, -5)
+            dot.BackgroundColor3 = RCOLOR[r.level]
+            dot.BorderSizePixel = 0
+            dot.Parent = f
+            corner(dot, 5)
+            local t = label(f, r.label, 11, CONFIG.Text, Enum.Font.GothamMedium)
+            t.Position = UDim2.fromOffset(30, 0); t.Size = UDim2.new(1, -92, 1, 0)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.fromOffset(46, 24)
+            b.Position = UDim2.new(1, -58, 0.5, -12)
+            b.BackgroundColor3 = state.rarity[r.level] and CONFIG.Good or CONFIG.Panel2
+            b.Text = state.rarity[r.level] and "ВКЛ" or "ВЫКЛ"
+            b.TextColor3 = CONFIG.Text; b.TextSize = 9; b.Font = Enum.Font.GothamBold
+            b.AutoButtonColor = false; b.Parent = f
+            corner(b, 7)
+            b.Activated:Connect(function()
+                state.rarity[r.level] = not state.rarity[r.level]
+                b.Text = state.rarity[r.level] and "ВКЛ" or "ВЫКЛ"
+                b.BackgroundColor3 = state.rarity[r.level] and CONFIG.Good or CONFIG.Panel2
+                saveConfig()
+            end)
+        end
+        section("ДЕЙСТВИЯ")
+        button("Сканировать", function()
+            refreshTargets(true)
+            toast(string.format("целей: %d", #state.targets), CONFIG.Accent)
+        end)
+        button("Лог объектов (консоль)", function()
+            local hrp = root()
+            if not hrp then return end
+            print("=== [SEKTORA] ЛОГ ===")
+            local n = 0
+            for _, o in ipairs(workspace:GetDescendants()) do
+                if o:IsA("BasePart") and o.Parent and dist(o.Position, hrp.Position) < 60 then
+                    print(string.format("%s | %s | chest=%s | rarity=%s | prompt=%s",
+                        o.Name, o.ClassName, tostring(isChest(o)),
+                        tostring(rarityOf(o)), tostring(findPrompt(o) ~= nil)))
+                    n += 1
+                    if n >= 40 then break end
+                end
+            end
+        end)
+        button("Стоп + сброс кд", function()
+            state.toggles.farm = false
+            stopFarm()
+            state.cooldowns = {}
+            state.blacklist = {}
+            showTab("Фарм")
+        end)
+        button("Сброс статистики", function()
+            state.stats = { chests = 0, loot = 0, fails = 0, startedAt = os.clock() }
+            showTab("Фарм")
+        end)
+
+    elseif name == "Сектора" then
+        section("СЕКТОРА")
+        info("Выбран", CONFIG.Sectors[state.sector] or "—")
+        button("Телепорт в сектор", function()
+            local s = CONFIG.Sectors[state.sector]
+            if not s then return end
+            local hrp = root()
+            if not hrp then return end
+            local best, bd = nil, math.huge
+            for _, o in ipairs(workspace:GetDescendants()) do
+                if o:IsA("BasePart") and o.Parent and (kw(o.Name, {s}) or kw(o.Name, {"sector", "сектор"})) then
+                    local d = dist(o.Position, hrp.Position)
+                    if d < bd then best, bd = o, d end
+                end
+            end
+            if best then flyTo(best.Position + Vector3.new(0, CONFIG.ArrivalOffset, 0), state.flySpeed)
+            else toast("сектор не найден", CONFIG.Warn) end
+        end)
+        button("Следующий", function()
+            state.sector = (state.sector % #CONFIG.Sectors) + 1
+            saveConfig(); showTab("Сектора")
+        end)
+        for i, s in ipairs(CONFIG.Sectors) do
+            button((i == state.sector and "✓ " or "○ ") .. s, function()
+                state.sector = i; saveConfig(); showTab("Сектора")
+            end)
+        end
+
+    elseif name == "Игрок" then
+        section("ПРОФИЛЬ")
+        info("Имя", player.Name)
+        info("DisplayName", player.DisplayName)
+        info("UserId", tostring(player.UserId))
+        section("БЫСТРЫЕ ТЕЛЕПОРТЫ")
+        local function tp(list, name2)
+            return function()
+                local hrp = root()
+                if not hrp then return end
+                local best, bd = nil, math.huge
+                for _, o in ipairs(workspace:GetDescendants()) do
+                    if o:IsA("BasePart") and o.Parent and kw(o.Name, list) then
+                        local d = dist(o.Position, hrp.Position)
+                        if d < bd then best, bd = o, d end
+                    end
+                end
+                if best then
+                    toast(string.format("%s · %.0f", name2, bd), CONFIG.Accent)
+                    flyTo(best.Position + Vector3.new(0, CONFIG.ArrivalOffset, 0), state.flySpeed)
+                else toast(name2 .. ": не найдено", CONFIG.Warn) end
+            end
+        end
+        button("Зона продажи", tp(SELL_KW, "Продажа"))
+        button("Ближайший сундук", tp(CHEST_KW, "Сундук"))
+        button("Ближайший лут", tp(LOOT_KW, "Лут"))
+        section("ИГРОКИ В ИГРЕ")
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then
+                button(p.DisplayName, function()
+                    local hr = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+                    if hr then flyTo(hr.Position + Vector3.new(0, 5, 0), state.flySpeed) end
+                end)
+            end
+        end
+
+    elseif name == "Настройки" then
+        section("СКОРОСТЬ")
+        for _, v in ipairs({14, 26, 45, 80, 140}) do
+            button(((math.floor(state.flySpeed) == v) and "✓ " or "") .. v, function()
+                state.flySpeed = v; saveConfig(); showTab("Настройки")
+            end)
+        end
+        section("РАДИУС")
+        for _, v in ipairs({150, 300, 400, 700, 1000}) do
+            button(((state.maxDistance == v) and "✓ " or "") .. v, function()
+                state.maxDistance = v; state.lastScan = 0; saveConfig(); showTab("Настройки")
+            end)
+        end
+        section("ПРОЧЕЕ")
+        toggleRow("HUD", "строка статистики сверху", "hud", function(on) hud.Visible = on end)
+        toggleRow("Анти-AFK", "не кикает за простой", "antiAfk")
+        info("Клавиши", "меню RShift · фарм F · esp E")
+        button("Сброс настроек", function()
+            state.flySpeed = CONFIG.FlySpeed
+            state.maxDistance = CONFIG.MaxDistance
+            for _, r in ipairs(RARITY) do state.rarity[r.level] = (r.level >= 2) end
+            saveConfig(); showTab("Настройки")
+            toast("сброшено", CONFIG.Warn)
+        end)
+        button("Выгрузить", function() getgenv().SektoraUnload() end)
+    end
+end
+
+for i, n in ipairs({"Обзор", "Фарм", "Сектора", "Игрок", "Настройки"}) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(92, 32)
+    b.BackgroundColor3 = CONFIG.Panel2
+    b.Text = n; b.TextColor3 = CONFIG.Text; b.TextSize = 11
+    b.Font = Enum.Font.GothamSemibold; b.AutoButtonColor = false
+    b.LayoutOrder = i; b.Parent = nav
+    corner(b, 8)
+    b.Activated:Connect(function() showTab(n) end)
+    tabBtns[n] = b
+end
+
+-- ======================================================================
+-- MINIMIZE / DRAG / RESIZE / KEYS
+-- ======================================================================
+local function setMin(v)
+    state.minimized = v
+    body.Visible = not v
+    nav.Visible = not v
+    hud.Visible = (not v) and state.toggles.hud
+    grip.Visible = not v
+    main.Size = UDim2.fromOffset(372, v and 66 or 520)
+    minimize.Text = v and "+" or "—"
+end
+
+minimize.Activated:Connect(function() setMin(not state.minimized) end)
+
+local dragging, dragIn, dragStart, dragPos = false, nil, nil, nil
+
+track(header.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
         dragging = true
-        dragStart = input.Position
-        startPosition = main.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        dragStart = i.Position
+        dragPos = main.Position
+        i.Changed:Connect(function()
+            if i.UserInputState == Enum.UserInputState.End then dragging = false end
         end)
     end
 end))
 
-track(header.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        dragInput = input
+track(header.InputChanged:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+        dragIn = i
     end
 end))
 
-track(UserInputService.InputChanged:Connect(function(input)
-    if dragging and input == dragInput then
-        local delta = input.Position - dragStart
-        main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
+track(UserInputService.InputChanged:Connect(function(i)
+    if dragging and i == dragIn then
+        local d = i.Position - dragStart
+        main.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + d.X, dragPos.Y.Scale, dragPos.Y.Offset + d.Y)
+    end
+end))
+
+local resizing, resizeStart, resizeSize = false, nil, nil
+
+track(grip.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        resizing = true
+        resizeStart = i.Position
+        resizeSize = main.AbsoluteSize
+        i.Changed:Connect(function()
+            if i.UserInputState == Enum.UserInputState.End then resizing = false end
+        end)
+    end
+end))
+
+track(UserInputService.InputChanged:Connect(function(i)
+    if resizing and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - resizeStart
+        main.Size = UDim2.fromOffset(
+            math.clamp(resizeSize.X + d.X / us.Scale, 300, 560),
+            math.clamp(resizeSize.Y + d.Y / us.Scale, 340, 780)
         )
     end
 end))
 
--- ==================== КЛАВИША ====================
-track(UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == CONFIG.Keybind then
+track(UserInputService.InputBegan:Connect(function(i, proc)
+    if proc then return end
+    if i.KeyCode == CONFIG.KeyMenu then
         gui.Enabled = not gui.Enabled
+    elseif i.KeyCode == CONFIG.KeyFarm then
+        state.toggles.farm = not state.toggles.farm
+        if state.toggles.farm then startFarm() else stopFarm() end
+        toast(state.toggles.farm and "фарм ВКЛ" or "фарм ВЫКЛ", state.toggles.farm and CONFIG.Good or CONFIG.Warn)
+    elseif i.KeyCode == CONFIG.KeyEsp then
+        local on = not (state.toggles.espChestSmall or state.toggles.espChestLarge)
+        state.toggles.espChestSmall, state.toggles.espChestLarge = on, on
+        toast(on and "esp ВКЛ" or "esp ВЫКЛ", on and CONFIG.Good or CONFIG.Warn)
     end
 end))
 
--- ==================== ВЫГРУЗКА ====================
+-- ======================================================================
+-- UNLOAD
+-- ======================================================================
 getgenv().SektoraUnload = function()
     state.farmActive = false
     farmToken += 1
     cancelFlight()
     clearEsp()
-    for _, conn in ipairs(connections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    connections = {}
+    saveConfig()
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    conns = {}
     if gui then gui:Destroy() end
     getgenv().SektoraUnload = nil
     print("[SEKTORA] выгружен")
 end
 
+hud.Visible = state.toggles.hud
 showTab("Обзор")
-print("[SEKTORA] v5 загружен. Меню: RightShift. Фарм: вкладка «Фарм».")
+print("[SEKTORA] v6 OVERDRIVE готов · RShift меню · F фарм · E esp")
 ```
