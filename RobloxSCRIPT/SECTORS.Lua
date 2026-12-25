@@ -1,4 +1,5 @@
---[[ SECTORS.Lua (VNMA) — v8 // DELTA-SAFE · aim + esp players + esp ore ]]
+```lua
+--[[ SECTORS.Lua (VNMA) — v9 // SAFE-INSTANCE · aim + esp players + esp ore ]]
 
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 if genv.SektoraUnload then pcall(genv.SektoraUnload) end
@@ -8,19 +9,24 @@ local UserInputService  = game:GetService("UserInputService")
 local RunService        = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local HttpService       = game:GetService("HttpService")
-local VirtualUser       = game:GetService("VirtualUser")
 
 local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local camera    = workspace.CurrentCamera
 
 local okFT, ft = pcall(function() return Enum.RaycastFilterType.Exclude end)
 local FILTER_EXCLUDE = okFT and ft or Enum.RaycastFilterType.Blacklist
 
+local function new(class, parent)
+    local ok, inst = pcall(Instance.new, class)
+    if not ok or not inst then error("Instance.new упал: " .. tostring(class)) end
+    if parent then inst.Parent = parent end
+    return inst
+end
+
 task.wait(0.4)
 
 local CONFIG = {
-    Title = "SEKTORA", Subtitle = "v8 DELTA-SAFE",
+    Title = "SEKTORA", Subtitle = "v9 SAFE",
     Accent = Color3.fromRGB(71, 151, 255), Bg = Color3.fromRGB(11, 14, 20),
     Panel = Color3.fromRGB(20, 25, 34), Panel2 = Color3.fromRGB(29, 36, 50),
     Text = Color3.fromRGB(238, 243, 250), Muted = Color3.fromRGB(134, 147, 167),
@@ -34,7 +40,7 @@ local CONFIG = {
     CellSize = 64, MaxTargets = 90,
     KeyMenu = Enum.KeyCode.RightShift, KeyFarm = Enum.KeyCode.F,
     KeyEsp = Enum.KeyCode.E, KeyAim = Enum.KeyCode.Q,
-    Sectors = {"N", "S", "E", "W"}, File = "sektora_v8.json",
+    Sectors = {"N", "S", "E", "W"}, File = "sektora_v9.json",
 }
 
 local RARITY = {
@@ -136,7 +142,7 @@ local function build()
     local old = playerGui:FindFirstChild("SektoraRedesigned")
     if old then old:Destroy() end
 
-    gui = Instance.new("ScreenGui")
+    gui = new("ScreenGui")
     gui.Name = "SektoraRedesigned"
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
@@ -144,14 +150,14 @@ local function build()
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
     local function corner(o, r)
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = o; return c
+        local c = new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = o; return c
     end
     local function stroke(o, col, tr)
-        local s = Instance.new("UIStroke"); s.Color = col or CONFIG.Panel2
+        local s = new("UIStroke"); s.Color = col or CONFIG.Panel2
         s.Transparency = tr or 0; s.Thickness = 1; s.Parent = o; return s
     end
     local function label(p, t, sz, col, f)
-        local l = Instance.new("TextLabel")
+        local l = new("TextLabel")
         l.BackgroundTransparency = 1; l.Text = t; l.TextColor3 = col or CONFIG.Text
         l.TextSize = sz or 14; l.Font = f or Enum.Font.Gotham
         l.TextXAlignment = Enum.TextXAlignment.Left
@@ -159,25 +165,23 @@ local function build()
         l.Parent = p; return l
     end
 
-    local tracerLayer = Instance.new("Frame")
+    local tracerLayer = new("Frame", gui)
     tracerLayer.Size = UDim2.fromScale(1, 1)
     tracerLayer.BackgroundTransparency = 1
     tracerLayer.ZIndex = 1
-    tracerLayer.Parent = gui
 
-    fovCircle = Instance.new("Frame")
+    fovCircle = new("Frame", gui)
     fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
     fovCircle.Position = UDim2.fromScale(0.5, 0.5)
     fovCircle.BackgroundTransparency = 1
     fovCircle.BorderSizePixel = 0
     fovCircle.ZIndex = 2
     fovCircle.Visible = false
-    fovCircle.Parent = gui
     corner(fovCircle, 10000)
-    local fs = Instance.new("UIStroke")
-    fs.Color = CONFIG.Accent; fs.Thickness = 1.5; fs.Transparency = 0.4; fs.Parent = fovCircle
+    local fs = new("UIStroke", fovCircle)
+    fs.Color = CONFIG.Accent; fs.Thickness = 1.5; fs.Transparency = 0.4
 
-    aimBtn = Instance.new("TextButton")
+    aimBtn = new("TextButton", gui)
     aimBtn.Size = UDim2.fromOffset(68, 68)
     aimBtn.Position = UDim2.new(1, -88, 1, -164)
     aimBtn.BackgroundColor3 = CONFIG.Panel
@@ -186,25 +190,23 @@ local function build()
     aimBtn.TextSize = 13; aimBtn.Font = Enum.Font.GothamBold
     aimBtn.AutoButtonColor = false; aimBtn.ZIndex = 20
     aimBtn.Visible = state.toggles.aimButton
-    aimBtn.Parent = gui
     corner(aimBtn, 34)
     stroke(aimBtn, CONFIG.Accent, 0.4)
 
-    main = Instance.new("Frame")
+    main = new("Frame", gui)
     main.AnchorPoint = Vector2.new(0.5, 0.5)
     main.Position = UDim2.fromScale(0.5, 0.5)
     main.Size = UDim2.fromOffset(384, 540)
     main.BackgroundColor3 = CONFIG.Bg
     main.BorderSizePixel = 0
     main.ZIndex = 10
-    main.Parent = gui
     corner(main, 16)
     stroke(main, Color3.fromRGB(56, 83, 119), 0.2)
 
-    local sc = Instance.new("UISizeConstraint")
-    sc.MinSize = Vector2.new(310, 350); sc.MaxSize = Vector2.new(600, 820); sc.Parent = main
+    local sc = new("UISizeConstraint", main)
+    sc.MinSize = Vector2.new(310, 350); sc.MaxSize = Vector2.new(600, 820)
 
-    local us = Instance.new("UIScale"); us.Parent = main
+    local us = new("UIScale", main)
     local function rescale()
         local cam = workspace.CurrentCamera
         if not cam then return end
@@ -216,18 +218,16 @@ local function build()
         track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale))
     end
 
-    local header = Instance.new("Frame")
+    local header = new("Frame", main)
     header.Size = UDim2.new(1, 0, 0, 66)
     header.BackgroundColor3 = CONFIG.Panel
     header.BorderSizePixel = 0
-    header.Parent = main
     corner(header, 16)
 
-    local acc = Instance.new("Frame")
+    local acc = new("Frame", header)
     acc.Size = UDim2.new(1, 0, 0, 3)
     acc.BackgroundColor3 = CONFIG.Accent
     acc.BorderSizePixel = 0
-    acc.Parent = header
 
     local brand = label(header, CONFIG.Title, 19, CONFIG.Text, Enum.Font.GothamBold)
     brand.Position = UDim2.fromOffset(16, 9)
@@ -236,26 +236,25 @@ local function build()
     subtitle.Position = UDim2.fromOffset(17, 36)
     subtitle.Size = UDim2.new(1, -100, 0, 16)
 
-    local minimize = Instance.new("TextButton")
+    local minimize = new("TextButton", header)
     minimize.Size = UDim2.fromOffset(38, 34)
     minimize.Position = UDim2.new(1, -50, 0, 15)
     minimize.BackgroundColor3 = CONFIG.Panel2
     minimize.Text = "—"; minimize.TextColor3 = CONFIG.Text
     minimize.TextSize = 18; minimize.Font = Enum.Font.GothamBold
-    minimize.AutoButtonColor = false; minimize.Parent = header
+    minimize.AutoButtonColor = false
     corner(minimize, 8)
 
-    hud = Instance.new("Frame")
+    hud = new("Frame", main)
     hud.Size = UDim2.new(1, 0, 0, 26)
     hud.Position = UDim2.new(0, 0, 0, 70)
     hud.BackgroundTransparency = 1
-    hud.Parent = main
 
     hudText = label(hud, "", 10, CONFIG.Muted, Enum.Font.GothamMedium)
     hudText.Size = UDim2.new(1, -24, 1, 0)
     hudText.Position = UDim2.fromOffset(12, 0)
 
-    nav = Instance.new("ScrollingFrame")
+    nav = new("ScrollingFrame", main)
     nav.Position = UDim2.fromOffset(10, 98)
     nav.Size = UDim2.new(1, -20, 0, 36)
     nav.BackgroundTransparency = 1
@@ -263,17 +262,15 @@ local function build()
     nav.ScrollBarThickness = 2
     nav.ScrollingDirection = Enum.ScrollingDirection.X
     nav.CanvasSize = UDim2.new(0, 0, 0, 0)
-    nav.Parent = main
 
-    local nl = Instance.new("UIListLayout")
+    local nl = new("UIListLayout", nav)
     nl.FillDirection = Enum.FillDirection.Horizontal
     nl.Padding = UDim.new(0, 6)
-    nl.Parent = nav
     track(nl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         nav.CanvasSize = UDim2.fromOffset(nl.AbsoluteContentSize.X + 4, 0)
     end))
 
-    body = Instance.new("ScrollingFrame")
+    body = new("ScrollingFrame", main)
     body.Position = UDim2.fromOffset(12, 142)
     body.Size = UDim2.new(1, -24, 1, -158)
     body.BackgroundTransparency = 1
@@ -281,11 +278,9 @@ local function build()
     body.ScrollBarThickness = 3
     body.ScrollBarImageColor3 = CONFIG.Accent
     body.CanvasSize = UDim2.new(0, 0, 0, 0)
-    body.Parent = main
 
-    local bl = Instance.new("UIListLayout")
+    local bl = new("UIListLayout", body)
     bl.Padding = UDim.new(0, 8)
-    bl.Parent = body
     track(bl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         body.CanvasSize = UDim2.fromOffset(0, bl.AbsoluteContentSize.Y + 12)
     end))
@@ -294,20 +289,18 @@ local function build()
         for _, c in ipairs(body:GetChildren()) do if c ~= bl then c:Destroy() end end
     end
 
-    local grip = Instance.new("Frame")
+    local grip = new("Frame", main)
     grip.Size = UDim2.fromOffset(18, 18)
     grip.Position = UDim2.new(1, -22, 1, -22)
     grip.BackgroundColor3 = CONFIG.Panel2
     grip.BorderSizePixel = 0
-    grip.Parent = main
     corner(grip, 5)
 
-    local toastFrame = Instance.new("Frame")
+    local toastFrame = new("Frame", main)
     toastFrame.Size = UDim2.new(1, -24, 0, 28)
     toastFrame.Position = UDim2.new(0, 12, 1, -36)
     toastFrame.BackgroundColor3 = CONFIG.Panel2
     toastFrame.BackgroundTransparency = 1
-    toastFrame.Parent = main
     corner(toastFrame, 8)
 
     local toastLabel = label(toastFrame, "", 11, CONFIG.Text, Enum.Font.GothamMedium)
@@ -329,16 +322,15 @@ local function build()
         end)
     end
 
-    -- components
     local function section(t)
         local l = label(body, t, 11, CONFIG.Muted, Enum.Font.GothamBold)
         l.Size = UDim2.new(1, -4, 0, 20)
     end
     local function card(h)
-        local f = Instance.new("Frame")
+        local f = new("Frame", body)
         f.Size = UDim2.new(1, -4, 0, h or 54)
         f.BackgroundColor3 = CONFIG.Panel
-        f.BorderSizePixel = 0; f.Parent = body
+        f.BorderSizePixel = 0
         corner(f, 11)
         return f
     end
@@ -356,29 +348,28 @@ local function build()
         t.Position = UDim2.fromOffset(12, 6); t.Size = UDim2.new(1, -86, 0, 20)
         local d = label(f, detail or "", 9, CONFIG.Muted)
         d.Position = UDim2.fromOffset(12, 29); d.Size = UDim2.new(1, -86, 0, 18)
-        local b = Instance.new("TextButton")
+        local b = new("TextButton", f)
         b.Size = UDim2.fromOffset(52, 30)
         b.Position = UDim2.new(1, -64, 0.5, -15)
         b.BackgroundColor3 = get() and CONFIG.Good or CONFIG.Panel2
         b.Text = get() and "ВКЛ" or "ВЫКЛ"
         b.TextColor3 = CONFIG.Text; b.TextSize = 9; b.Font = Enum.Font.GothamBold
-        b.AutoButtonColor = false; b.Parent = f
+        b.AutoButtonColor = false
         corner(b, 8)
         b.Activated:Connect(function()
             local v = not get()
-            set(v)
+            safe(set, v)
             b.Text = v and "ВКЛ" or "ВЫКЛ"
             b.BackgroundColor3 = v and CONFIG.Good or CONFIG.Panel2
             saveConfig()
         end)
     end
     local function button(text, cb, col)
-        local b = Instance.new("TextButton")
+        local b = new("TextButton", body)
         b.Size = UDim2.new(1, -4, 0, 42)
         b.BackgroundColor3 = col or CONFIG.Panel2
         b.Text = text; b.TextColor3 = CONFIG.Text; b.TextSize = 12
         b.Font = Enum.Font.GothamSemibold; b.AutoButtonColor = false
-        b.Parent = body
         corner(b, 10); stroke(b, CONFIG.Panel2, 0.2)
         b.Activated:Connect(function()
             local ok, err = pcall(cb)
@@ -389,23 +380,20 @@ local function build()
     local function choice(title, values, get, set)
         section(title)
         local f = card(40)
-        local lay = Instance.new("UIListLayout")
+        local lay = new("UIListLayout", f)
         lay.FillDirection = Enum.FillDirection.Horizontal
         lay.Padding = UDim.new(0, 6)
-        lay.Parent = f
-        local pad = Instance.new("UIPadding")
+        local pad = new("UIPadding", f)
         pad.PaddingLeft = UDim.new(0, 8); pad.PaddingTop = UDim.new(0, 7)
-        pad.Parent = f
         for _, v in ipairs(values) do
-            local b = Instance.new("TextButton")
+            local b = new("TextButton", f)
             b.Size = UDim2.fromOffset(56, 26)
             b.BackgroundColor3 = (get() == v) and CONFIG.Accent or CONFIG.Panel2
             b.Text = tostring(v); b.TextColor3 = CONFIG.Text; b.TextSize = 10
             b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false
-            b.Parent = f
             corner(b, 7)
             b.Activated:Connect(function()
-                set(v); saveConfig()
+                safe(set, v); saveConfig()
                 for _, o in ipairs(f:GetChildren()) do
                     if o:IsA("TextButton") then o.BackgroundColor3 = CONFIG.Panel2 end
                 end
@@ -414,7 +402,6 @@ local function build()
         end
     end
 
-    -- classification
     local function isChest(o)
         return kw(o.Name, CHEST_KW) or CollectionService:HasTag(o, "Chest")
             or CollectionService:HasTag(o, "Container")
@@ -471,7 +458,6 @@ local function build()
         return nil
     end
 
-    -- scanner
     local function cellKey(v)
         return math.floor(v.X / CONFIG.CellSize) .. "|" .. math.floor(v.Y / CONFIG.CellSize)
             .. "|" .. math.floor(v.Z / CONFIG.CellSize)
@@ -540,7 +526,6 @@ local function build()
         for part in pairs(state.cooldowns) do if not part.Parent then state.cooldowns[part] = nil end end
     end
 
-    -- flight
     local flyToken, flyConn, flying = 0, nil, false
     local function restoreRig()
         local hrp, char = root()
@@ -614,43 +599,41 @@ local function build()
         end))
     end
 
-    -- esp
     espStore = { small = {}, large = {}, ore = {}, loot = {}, players = {} }
     local function buildEsp(inst, col, text, withTracer)
-        local hl = Instance.new("Highlight")
+        local hl = new("Highlight", gui)
         hl.FillColor = col; hl.FillTransparency = 0.62
         hl.OutlineColor = col; hl.OutlineTransparency = 0.05
         hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Adornee = inst; hl.Parent = gui
-        local bb = Instance.new("BillboardGui")
+        hl.Adornee = inst
+        local bb = new("BillboardGui", gui)
         bb.Size = UDim2.fromOffset(130, 36)
         bb.StudsOffsetWorldSpace = Vector3.new(0, 2.4, 0)
         bb.AlwaysOnTop = true; bb.MaxDistance = 900
-        bb.Adornee = inst; bb.Parent = gui
-        local tl = Instance.new("TextLabel")
+        bb.Adornee = inst
+        local tl = new("TextLabel", bb)
         tl.BackgroundTransparency = 1
         tl.Size = UDim2.new(1, 0, 0, 16)
         tl.TextColor3 = col; tl.TextStrokeTransparency = 0.4
         tl.TextSize = 11; tl.Font = Enum.Font.GothamBold
-        tl.Text = text or ""; tl.Parent = bb
-        local hpBg = Instance.new("Frame")
+        tl.Text = text or ""
+        local hpBg = new("Frame", bb)
         hpBg.Size = UDim2.new(0.8, 0, 0, 4)
         hpBg.Position = UDim2.new(0.1, 0, 0, 18)
         hpBg.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
-        hpBg.BorderSizePixel = 0; hpBg.Parent = bb
+        hpBg.BorderSizePixel = 0
         corner(hpBg, 2)
-        local hp = Instance.new("Frame")
+        local hp = new("Frame", hpBg)
         hp.Size = UDim2.new(1, 0, 1, 0)
         hp.BackgroundColor3 = CONFIG.Good
-        hp.BorderSizePixel = 0; hp.Parent = hpBg
+        hp.BorderSizePixel = 0
         corner(hp, 2)
         local tr
         if withTracer then
-            tr = Instance.new("Frame")
+            tr = new("Frame", tracerLayer)
             tr.AnchorPoint = Vector2.new(0.5, 0)
             tr.BackgroundColor3 = col
             tr.BorderSizePixel = 0; tr.ZIndex = 1
-            tr.Parent = tracerLayer
         end
         return { hl = hl, bb = bb, text = tl, hp = hp, hpBg = hpBg, tr = tr }
     end
@@ -729,7 +712,6 @@ local function build()
         end
     end
 
-    -- aimbot
     local rayParams = RaycastParams.new()
     rayParams.FilterType = FILTER_EXCLUDE
     rayParams.IgnoreWater = true
@@ -802,7 +784,6 @@ local function build()
         aimTargetRoot = hr
     end
 
-    -- action
     local function handle(c)
         local hrp = root()
         if not hrp then return false end
@@ -850,7 +831,6 @@ local function build()
         return nil
     end
 
-    -- loops
     local farmToken = 0
     local function stopFarm()
         farmToken += 1
@@ -933,15 +913,25 @@ local function build()
         safe(aimStep, dt)
     end))
 
-    local vu = Instance.new("VirtualUser")
-    vu.Parent = game:GetService("VirtualUser")
+    -- анти-AFK с откатами
+    local vu
+    pcall(function()
+        local svc = game:GetService("VirtualUser")
+        vu = Instance.new("VirtualUser")
+        vu.Parent = svc
+    end)
     track(player.Idled:Connect(function()
-        if state.toggles.antiAfk then
-            safe(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end)
+        if not state.toggles.antiAfk then return end
+        if vu then
+            if safe(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end) then return end
         end
+        if type(keypress) == "function" then
+            if safe(keypress, 0.08) then return end
+        end
+        local cam = workspace.CurrentCamera
+        if cam then cam.CFrame = cam.CFrame * CFrame.Angles(0, 0.002, 0) end
     end))
 
-    -- tabs
     local tabBtns, currentTab = {}, "Обзор"
 
     showTab = function(name)
@@ -974,21 +964,21 @@ local function build()
             section("ФИЛЬТР ЛУТА")
             for _, r in ipairs(RARITY) do
                 local f = card(42)
-                local dot = Instance.new("Frame")
+                local dot = new("Frame", f)
                 dot.Size = UDim2.fromOffset(10, 10)
                 dot.Position = UDim2.new(0, 12, 0.5, -5)
                 dot.BackgroundColor3 = RCOLOR[r.level]
-                dot.BorderSizePixel = 0; dot.Parent = f
+                dot.BorderSizePixel = 0
                 corner(dot, 5)
                 local t = label(f, r.label, 11, CONFIG.Text, Enum.Font.GothamMedium)
                 t.Position = UDim2.fromOffset(30, 0); t.Size = UDim2.new(1, -96, 1, 0)
-                local b = Instance.new("TextButton")
+                local b = new("TextButton", f)
                 b.Size = UDim2.fromOffset(50, 28)
                 b.Position = UDim2.new(1, -62, 0.5, -14)
                 b.BackgroundColor3 = state.rarity[r.level] and CONFIG.Good or CONFIG.Panel2
                 b.Text = state.rarity[r.level] and "ВКЛ" or "ВЫКЛ"
                 b.TextColor3 = CONFIG.Text; b.TextSize = 9; b.Font = Enum.Font.GothamBold
-                b.AutoButtonColor = false; b.Parent = f
+                b.AutoButtonColor = false
                 corner(b, 7)
                 b.Activated:Connect(function()
                     state.rarity[r.level] = not state.rarity[r.level]
@@ -1148,24 +1138,23 @@ local function build()
             rowToggle("Анти-AFK", "не кикает за простой", function() return state.toggles.antiAfk end,
                 function(v) state.toggles.antiAfk = v end)
             info("Клавиши", "RShift меню · F фарм · E esp · Q аим")
-            info("Версия", "v8 DELTA-SAFE")
+            info("Версия", "v9 SAFE")
             button("Выгрузить", function() genv.SektoraUnload() end)
         end
     end
 
     for i, n in ipairs({"Обзор", "Фарм", "ESP", "Аим", "Сектора", "Игрок", "Настройки"}) do
-        local b = Instance.new("TextButton")
+        local b = new("TextButton", nav)
         b.Size = UDim2.fromOffset(84, 32)
         b.BackgroundColor3 = CONFIG.Panel2
         b.Text = n; b.TextColor3 = CONFIG.Text; b.TextSize = 11
         b.Font = Enum.Font.GothamSemibold; b.AutoButtonColor = false
-        b.LayoutOrder = i; b.Parent = nav
+        b.LayoutOrder = i
         corner(b, 8)
         b.Activated:Connect(function() showTab(n) end)
         tabBtns[n] = b
     end
 
-    -- minimize / drag / resize
     local function setMin(v)
         state.minimized = v
         body.Visible = not v
@@ -1266,27 +1255,26 @@ local function build()
 
     hud.Visible = state.toggles.hud
     fovCircle.Size = UDim2.fromOffset(state.aim.fov * 2, state.aim.fov * 2)
+    gui.Parent = playerGui
     showTab("Обзор")
 end
 
 local ok, err = xpcall(build, function(e) return tostring(e) .. "\n" .. debug.traceback() end)
 
 if ok then
-    print("[SEKTORA] v8 запущен · RShift меню · F фарм · E esp · Q аим")
+    print("[SEKTORA] v9 запущен · RShift меню · F фарм · E esp · Q аим")
 else
     warn("[SEKTORA] ОШИБКА: " .. err)
-    local fg = Instance.new("ScreenGui")
+    local fg = new("ScreenGui", playerGui)
     fg.Name = "SektoraError"
     fg.ResetOnSpawn = false
     fg.DisplayOrder = 1000
-    fg.Parent = playerGui
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(0.9, 0, 0.5, 0)
-    f.Position = UDim2.fromScale(0.05, 0.25)
+    local f = new("Frame", fg)
+    f.Size = UDim2.new(0.9, 0, 0.55, 0)
+    f.Position = UDim2.fromScale(0.05, 0.22)
     f.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-    f.Parent = fg
-    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 10); c.Parent = f
-    local l = Instance.new("TextLabel")
+    local c = new("UICorner", f); c.CornerRadius = UDim.new(0, 10)
+    local l = new("TextLabel", f)
     l.Size = UDim2.new(1, -20, 1, -20)
     l.Position = UDim2.fromOffset(10, 10)
     l.BackgroundTransparency = 1
@@ -1297,5 +1285,5 @@ else
     l.TextYAlignment = Enum.TextYAlignment.Top
     l.TextWrapped = true
     l.Text = "SEKTORA CRASH\n\n" .. err
-    l.Parent = f
 end
+```
