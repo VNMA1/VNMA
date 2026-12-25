@@ -1,8 +1,9 @@
--- SECTORS.Lua (VNMA) — версия 3: фарм сундуков + фильтр редкости лута
+-- SECTORS.Lua (VNMA) — v4: плавный полёт (20 studs/s) + фарм сундуков + фильтр редкости
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -10,7 +11,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- ==================== КОНФИГ ====================
 local CONFIG = {
     Title = "SEKTORA",
-    Subtitle = "CHEST FARM v3 · RARITY FILTER",
+    Subtitle = "CHEST FARM v4 · FLY SPEED 20",
     Accent = Color3.fromRGB(71, 151, 255),
     Background = Color3.fromRGB(13, 17, 25),
     Panel = Color3.fromRGB(22, 28, 39),
@@ -20,11 +21,11 @@ local CONFIG = {
     Good = Color3.fromRGB(77, 201, 139),
     Warning = Color3.fromRGB(255, 190, 80),
     Bad = Color3.fromRGB(232, 92, 92),
+    FlySpeed = 20,          -- studs per second
     Sectors = {"N", "S", "E", "W"},
 }
 
 -- ==================== РЕДКОСТЬ ЛУТА ====================
--- Уровни 0..5. Ключевые слова в имени/атрибуте для распознавания.
 local RARITY_CONFIG = {
     { level = 0, label = "Ур. 0 — Обычный",     keywords = {"common", "обычн", "normal", "wood", "дерев"} },
     { level = 1, label = "Ур. 1 — Необычный",   keywords = {"uncommon", "необычн", "stone", "камен"} },
@@ -46,9 +47,8 @@ local state = {
     stats = { chests = 0, loot = 0 },
 }
 
--- По умолчанию: берём только 2, 3, 4, 5 (0 и 1 игнорируются)
 for _, r in ipairs(RARITY_CONFIG) do
-    state.rarityEnabled[r.level] = (r.level >= 2)
+    state.rarityEnabled[r.level] = (r.level >= 2) -- по умолчанию 2,3,4,5
 end
 
 -- ==================== УДАЛЕНИЕ СТАРОГО GUI ====================
@@ -302,7 +302,6 @@ end
 
 -- ==================== ОПРЕДЕЛЕНИЕ РЕДКОСТИ ====================
 local function getRarity(obj)
-    -- 1) Атрибуты (самый надёжный способ)
     local attr = obj:GetAttribute("Rarity")
         or obj:GetAttribute("rarity")
         or obj:GetAttribute("Level")
@@ -324,7 +323,6 @@ local function getRarity(obj)
         end
     end
 
-    -- 2) Ключевые слова в имени
     local name = obj.Name:lower()
     for _, r in ipairs(RARITY_CONFIG) do
         for _, kw in ipairs(r.keywords) do
@@ -334,7 +332,6 @@ local function getRarity(obj)
         end
     end
 
-    -- 3) Числовой суффикс/префикс в имени ("Loot_lvl2", "Item_3", "Rare2")
     local num = name:match("lvl(%d+)")
         or name:match("level(%d+)")
         or name:match("tier(%d+)")
@@ -346,20 +343,26 @@ local function getRarity(obj)
     return nil
 end
 
--- ==================== ФУНКЦИИ ФАРМА ====================
-local function safeTeleport(target)
+-- ==================== ПЛАВНЫЙ ПОЛЁТ (20 studs/s) ====================
+local function flyTo(targetPart)
     local char = player.Character
     if not char then return false end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
 
-    local distance = (hrp.Position - target.Position).Magnitude
+    local distance = (hrp.Position - targetPart.Position).Magnitude
     if distance > 500 then return false end
 
-    hrp.CFrame = target.CFrame + Vector3.new(0, 3, 0)
+    local duration = distance / CONFIG.FlySpeed
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+    local goal = { CFrame = targetPart.CFrame + Vector3.new(0, 3, 0) }
+    local tween = TweenService:Create(hrp, tweenInfo, goal)
+    tween:Play()
+    tween.Completed:Wait()  -- ждём окончания полёта
     return true
 end
 
+-- ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ====================
 local function collectPrompt(prompt)
     if prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled then
         prompt:InputHoldBegin()
@@ -370,7 +373,6 @@ local function collectPrompt(prompt)
     return false
 end
 
--- Проверка: это контейнер (сундук/бочка/руда)? Их не трогаем как лут
 local function isContainer(obj)
     local name = obj.Name:lower()
     if name:find("chest") or name:find("сундук") or
@@ -381,7 +383,7 @@ local function isContainer(obj)
     return CollectionService:HasTag(obj, "Chest") or CollectionService:HasTag(obj, "Container")
 end
 
--- Собрать один подходящий лут (по выбранным редкостям)
+-- ==================== СБОР ЛУТА (ПРИОРИТЕТ) ====================
 local function collectOneLoot()
     local char = player.Character
     if not char then return false end
@@ -395,7 +397,8 @@ local function collectOneLoot()
                 if rarity and state.rarityEnabled[rarity] then
                     local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
                     if part and (part.Position - hrp.Position).Magnitude < 250 then
-                        safeTeleport(part)
+                        -- Плавный полёт к луту
+                        flyTo(part)
                         task.wait(0.15)
                         local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                         if prompt and prompt.Enabled then
@@ -411,7 +414,7 @@ local function collectOneLoot()
     return false
 end
 
--- Открыть один сундук
+-- ==================== ОТКРЫТИЕ СУНДУКА (ПРИОРИТЕТ 2) ====================
 local function openOneChest()
     local char = player.Character
     if not char then return false end
@@ -429,7 +432,8 @@ local function openOneChest()
                     local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
                     if part and (part.Position - hrp.Position).Magnitude < 300 then
                         state.recentChests[obj] = now
-                        safeTeleport(part)
+                        -- Плавный полёт к сундуку
+                        flyTo(part)
                         task.wait(0.15)
                         local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                         if prompt and prompt.Enabled then
@@ -446,6 +450,7 @@ local function openOneChest()
     return false
 end
 
+-- ==================== ЗАПУСК / ОСТАНОВКА ФАРМА ====================
 local function stopFarm()
     state.chestFarmActive = false
 end
@@ -490,7 +495,7 @@ local function showTab(tabName)
 
     elseif tabName == "Фарм" then
         sectionTitle("СУНДУКИ (единственный источник)")
-        toggleRow("Фарм сундуков", "Телепорт → открытие → сбор лута", "chests", function(on)
+        toggleRow("Фарм сундуков", "Плавный полёт (20 studs/s) → открытие → сбор лута", "chests", function(on)
             if on then startChestFarm() else stopFarm() end
         end)
 
@@ -564,7 +569,7 @@ local function showTab(tabName)
 
     elseif tabName == "Настройки" then
         sectionTitle("НАСТРОЙКИ")
-        infoCard("Версия", "SEKTORA CHEST FARM v3")
+        infoCard("Версия", "SEKTORA CHEST FARM v4 (FLY 20)")
         infoCard("Фарм", "Сундуки → лут по редкости")
         actionButton("Свернуть меню", function()
             state.minimized = true
@@ -652,4 +657,4 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 showTab("Обзор")
-print("[SEKTORA] v3 загружен: фарм сундуков + фильтр редкости (2,3,4,5 по умолчанию).")
+print("[SEKTORA] v4 загружен: плавный полёт 20 studs/s, фарм сундуков, фильтр редкости (2,3,4,5 по умолчанию).")
