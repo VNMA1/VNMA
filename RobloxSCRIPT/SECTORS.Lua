@@ -1,9 +1,11 @@
---[[ СТЕНЫ v15.1 — VNMA_OFFICIAL
+--[[ СТЕНЫ v15.3 — VNMA_OFFICIAL
   Аим: ПКМ (удержание). Меню: RightShift.
-  Настройки сохраняются на устройстве отдельно для каждого аккаунта (steny_v15_<UserId>.json).
-  ESP без рамок: чамсы (Highlight) + подписи. Мёртвые игроки = [Труп].
-  Мобы: зомби / враждебные (волки, медведи, снапперы...) / мирные.
-  Вкладки: PVP / PVE / Телепорт / Визуал / Друзья / Настройки.
+  Настройки: steny_v15_<UserId>.json.
+  ESP: чамсы + подписи. Мёртвые игроки = [Труп].
+  Мобы: зомби / враждебные / мирные.
+  Объекты: сундуки, сейфы, железные ящики, бочки — отдельно.
+  Большие руды (дрель) — отдельная категория с названием.
+  Исправления: сворачивание, ESP-угол, классификация мобов/руд/контейнеров.
 ]]
 
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
@@ -20,10 +22,10 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local VERSION = "v15.1"
+local VERSION = "v15.3"
 local TG = "VNMA_OFFICIAL"
 local FILE = "steny_v15_" .. tostring(player.UserId) .. ".json"
-local CFG_VER = 4
+local CFG_VER = 6
 local MENU_KEY = Enum.KeyCode.RightShift
 local MAX_DISPLAY = 2147483647
 
@@ -44,30 +46,31 @@ local C = {
     Enemy = Color3.fromRGB(255, 170, 60),
     Friend = Color3.fromRGB(60, 255, 100),
     Zombie = Color3.fromRGB(255, 70, 70),
-    Hostile = Color3.fromRGB(255, 120, 40),
+    Hostile = Color3.fromRGB(255, 100, 30),
     Peaceful = Color3.fromRGB(140, 220, 160),
     Corpse = Color3.fromRGB(160, 160, 160),
     Chest = Color3.fromRGB(255, 214, 90),
     Safe = Color3.fromRGB(180, 120, 255),
     Iron = Color3.fromRGB(170, 180, 195),
     Barrel = Color3.fromRGB(190, 150, 100),
+    GiantOre = Color3.fromRGB(200, 160, 100),
     Tree = Color3.fromRGB(120, 210, 130),
 }
 
 -- ==================== КЛЮЧЕВЫЕ СЛОВА ====================
 local ORE_TYPES = {
-    { id = "iron",     label = "Железо",    kw = {"iron", "желез", "metal", "металл", "node", "узел"} },
-    { id = "gold",     label = "Золото",    kw = {"gold", "золот"} },
-    { id = "diamond",  label = "Алмаз",     kw = {"diamond", "алмаз"} },
-    { id = "titanium", label = "Титан",     kw = {"titanium", "титан"} },
+    { id = "iron",     label = "Железо",    kw = {"metal node", "iron node", "iron ore", "iron vein"} },
+    { id = "gold",     label = "Золото",    kw = {"gold node", "gold ore", "gold vein"} },
+    { id = "diamond",  label = "Алмаз",     kw = {"diamond node", "diamond ore"} },
+    { id = "titanium", label = "Титан",     kw = {"titanium node", "titanium ore", "titanium vein"} },
     { id = "tungsten", label = "Вольфрам",  kw = {"tungsten", "вольфрам"} },
     { id = "coal",     label = "Уголь",     kw = {"coal", "уголь"} },
-    { id = "copper",   label = "Медь",      kw = {"copper", "медь"} },
+    { id = "copper",   label = "Медь",      kw = {"copper node", "copper ore", "copper vein"} },
     { id = "sulfur",   label = "Сера",      kw = {"sulfur", "sulphur", "сера"} },
     { id = "crystal",  label = "Кристалл",  kw = {"crystal", "кристалл"} },
     { id = "gem",      label = "Самоцвет",  kw = {"gem", "самоцвет"} },
     { id = "salt",     label = "Соль",      kw = {"salt", "соль"} },
-    { id = "stone",    label = "Камень",    kw = {"stone", "камень", "rock", "скала", "boulder", "валун"} },
+    { id = "stone",    label = "Камень",    kw = {"stone pickup"} },
 }
 local ORE_LABEL = {}
 for _, o in ipairs(ORE_TYPES) do ORE_LABEL[o.id] = o.label end
@@ -87,7 +90,11 @@ local ORE_COL = {
 }
 local ORE_COL_DEFAULT = Color3.fromRGB(140, 255, 190)
 
-local CHEST_KW = {"chest", "сундук", "crate", "ящик", "locker", "supply", "airdrop", "короб", "hullbarrel"}
+-- Большие руды (под дрель)
+local GIANT_ORE_KW = {"metal node", "metalnode", "node m", "giant ore", "huge ore",
+                      "big ore", "large node", "large ore", "drill node"}
+
+local CHEST_KW = {"chest", "сундук", "crate", "ящик", "locker", "supply", "airdrop", "короб", "hull barrel"}
 local CHEST_TAGS = {"Chest", "Container", "Crate", "LootChest"}
 local SAFE_KW = {"safe", "сейф", "vault", "хранилище"}
 local SAFE_TAGS = {"Safe", "Vault"}
@@ -96,10 +103,17 @@ local IRON_BOX_KW = {"box", "crate", "ящик", "короб"}
 local BARREL_KW = {"barrel", "бочка", "бочонок", "keg"}
 local BARREL_TAGS = {"Barrel", "Keg"}
 local ORE_KW = {"ore", "руд", "mineral", "минерал", "crystal", "кристалл", "gem", "самоцвет", "vein", "жила",
-    "titanium", "титан", "iron", "желез", "gold", "золот", "diamond", "алмаз", "coal", "уголь",
-    "tungsten", "вольфрам", "copper", "медь", "sulfur", "сера", "salt", "соль",
-    "metalnode", "metal node", "stonepickup", "stone", "камень", "rock", "скала", "boulder", "валун"}
+    "titanium", "титан", "tungsten", "вольфрам", "coal", "уголь", "sulfur", "сера", "salt", "соль",
+    "metal node", "stone pickup", "iron node", "gold node", "diamond node", "copper node"}
 local ORE_TAGS = {"Ore", "Mineral", "Rock"}
+-- Исключения для руды (броня, люки, стены, большие валуны, инструменты)
+local ORE_EXCLUDE = {"chestplate", "greaves", "hatch", "door", "doorway", "floor", "wall", "stairs",
+    "brazier", "candelabrum", "bench", "camp", "trough", "barn", "cage", "boulder", "rock", "stair",
+    "drill", "pickaxe", "axe", "shovel", "tool", "windmill", "mill", "turbine"}
+-- Исключения для контейнеров (чтобы ветряк и дрель не были сундуками)
+local EXCLUDE_FROM_CONTAINERS = {"windmill", "mill", "turbine", "wind", "drill", "mining",
+    "hatch", "floor", "door", "doorway", "pickaxe", "axe", "shovel"}
+
 local TREE_KW = {"tree", "дерев", "trunk", "ствол", "pine", "oak", "birch", "сосн", "дуб", "берёз", "heartwood", "deadwood", "willow", "ива"}
 local TREE_TAGS = {"Tree", "Wood", "ResourceTree"}
 local SELL_KW = {"sell", "прода", "shop", "магазин", "trader", "торгов", "market", "workbench", "верстак"}
@@ -114,17 +128,17 @@ local WALL_DIRS = {
 -- Классы мобов
 local MOB_ZOMBIE = {"zombie", "walker", "runner", "brute", "bloater", "spitter", "archer",
     "thunderhead", "harbourmaster", "chief", "matron", "custodian", "specimen", "foreman",
-    "sunken", "lode", "mire", "patient", "thawed", "bloom", "lunge", "spear", "cavezombie"}
-
--- Враждебные животные (не зомби): волки, медведи, снапперы, койоты, кабаны и т.д.
+    "sunken", "lode", "mire", "patient", "thawed", "bloom", "lunge", "spear", "cavezombie",
+    "stillsboss", "boss"}
 local MOB_HOSTILE = {"wolf", "bear", "snapper", "coyote", "dog", "hound", "boar", "fox",
     "lynx", "cougar", "panther", "spider", "scorpion", "rat", "bat", "wolverine", "badger",
-    "crocodile", "alligator", "shark", "predator"}
+    "crocodile", "alligator", "shark", "predator", "sandworm", "kraken", "tentacle"}
 
 -- ==================== НАСТРОЙКИ ====================
 local DEFAULTS = {
     pve = { master = false },
-    esp = { chest = false, safe = false, barrel = false, ore = false, tree = false,
+    esp = { chest = false, safe = false, iron = false, barrel = false,
+            giantOre = false, ore = false, tree = false,
             chams = false, maxDistance = 2000, labelSize = 12 },
     ores = {},
     mobs = { enabled = false, zombie = true, hostile = true, peaceful = true,
@@ -236,7 +250,7 @@ end
 local function chainName(o)
     local t = tostring(o.Name)
     local p, depth = o.Parent, 0
-    while p and p ~= workspace and depth < 2 do t = t .. " " .. tostring(p.Name); p = p.Parent; depth = depth + 1 end
+    while p and p ~= workspace and depth < 3 do t = t .. " " .. tostring(p.Name); p = p.Parent; depth = depth + 1 end
     return t
 end
 local function hasTagChain(o, tags)
@@ -457,6 +471,8 @@ local function describe(info)
     elseif c == "safe" then return "сейф", C.Safe
     elseif c == "iron" then return "жел. ящик", C.Iron
     elseif c == "barrel" then return "бочка", C.Barrel
+    elseif c == "giant_ore" then
+        return (info.origName or "металл") .. " (дрель)", C.GiantOre
     elseif c == "ore" then
         return (info.oreId and ORE_LABEL[info.oreId]) or "руда", (info.oreId and ORE_COL[info.oreId]) or ORE_COL_DEFAULT
     end
@@ -479,12 +495,22 @@ local function classifyPart(part)
     if not inHumanoidModel(part) then
         local norm = normalize(chainName(part))
         local cat
-        if matchNorm(norm, CHEST_KW) or hasTagChain(part, CHEST_TAGS) then cat = "chest"
-        elseif matchNorm(norm, SAFE_KW) or hasTagChain(part, SAFE_TAGS) then cat = "safe"
-        elseif matchNorm(norm, IRON_KW) and matchNorm(norm, IRON_BOX_KW) then cat = "iron"
-        elseif matchNorm(norm, BARREL_KW) or hasTagChain(part, BARREL_TAGS) then cat = "barrel"
-        elseif matchNorm(norm, ORE_KW) or hasTagChain(part, ORE_TAGS) then cat = "ore"
-        elseif matchNorm(norm, TREE_KW) or hasTagChain(part, TREE_TAGS) then cat = "tree"
+        local skipContainer = matchNorm(norm, EXCLUDE_FROM_CONTAINERS)
+        if not skipContainer then
+            if matchNorm(norm, CHEST_KW) or hasTagChain(part, CHEST_TAGS) then cat = "chest"
+            elseif matchNorm(norm, SAFE_KW) or hasTagChain(part, SAFE_TAGS) then cat = "safe"
+            elseif matchNorm(norm, IRON_KW) and matchNorm(norm, IRON_BOX_KW) then cat = "iron"
+            elseif matchNorm(norm, BARREL_KW) or hasTagChain(part, BARREL_TAGS) then cat = "barrel"
+            end
+        end
+        if not cat then
+            if matchNorm(norm, GIANT_ORE_KW) then cat = "giant_ore"
+            elseif matchNorm(norm, ORE_KW) or hasTagChain(part, ORE_TAGS) then cat = "ore"
+            elseif matchNorm(norm, TREE_KW) or hasTagChain(part, TREE_TAGS) then cat = "tree"
+            end
+        end
+        if cat == "ore" or cat == "giant_ore" then
+            if matchNorm(norm, ORE_EXCLUDE) then cat = nil end
         end
         if cat then
             local group, size, off = part, part.Size, CFrame.new()
@@ -494,7 +520,8 @@ local function classifyPart(part)
                 if g then group, size, off = model, g.size, g.off end
             end
             info = { cat = cat, group = group, isModel = (group ~= part), size = size, off = off,
-                oreId = (cat == "ore") and oreType(norm) or nil }
+                oreId = (cat == "ore") and oreType(norm) or nil,
+                origName = group.Name }
             info.label, info.col = describe(info)
         end
     end
@@ -507,10 +534,14 @@ local function register(part)
     if info then registry[info.group] = info end
 end
 
-local function looksLikeMobName(name)
-    local n = tostring(name):lower()
-    for _, k in ipairs(MOB_ZOMBIE) do if n:find(k, 1, true) then return "zombie" end end
-    for _, k in ipairs(MOB_HOSTILE) do if n:find(k, 1, true) then return "hostile" end end
+local function looksLikeMobName(model)
+    local n = normalize(chainName(model))
+    for _, k in ipairs(MOB_ZOMBIE) do
+        if n:find(k, 1, true) then return "zombie" end
+    end
+    for _, k in ipairs(MOB_HOSTILE) do
+        if n:find(k, 1, true) then return "hostile" end
+    end
     return "peaceful"
 end
 
@@ -523,7 +554,7 @@ local function registerHum(h)
     end
     if h.Health <= 0 then return end
     zombies[model] = h
-    mobType[model] = looksLikeMobName(model.Name)
+    mobType[model] = looksLikeMobName(model)
 end
 
 local function ensureRegistry()
@@ -575,8 +606,10 @@ local function wantedInfo(info)
     local E = S.esp
     local c = info.cat
     if c == "chest" then return E.chest
-    elseif c == "safe" or c == "iron" then return E.safe
+    elseif c == "safe" then return E.safe
+    elseif c == "iron" then return E.iron
     elseif c == "barrel" then return E.barrel
+    elseif c == "giant_ore" then return E.giantOre
     elseif c == "ore" then return E.ore and (info.oreId == nil or S.ores[info.oreId] == true)
     elseif c == "tree" then return E.tree end
     return false
@@ -586,7 +619,9 @@ local scanList = {}
 local function scanObjects()
     local E = S.esp
     if not S.pve.master then scanList = {}; return end
-    if not (E.chest or E.safe or E.barrel or E.ore or E.tree) then scanList = {}; return end
+    if not (E.chest or E.safe or E.iron or E.barrel or E.giantOre or E.ore or E.tree) then
+        scanList = {}; return
+    end
     ensureRegistry()
     local cam = workspace.CurrentCamera
     if not cam then scanList = {}; return end
@@ -608,7 +643,7 @@ local objSlots = {}
 local objPrev = 0
 local function newSlot()
     local s = { lastD = -1 }
-    s.label = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(200, 14),
+    s.label = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(240, 14),
         AnchorPoint = Vector2.new(0.5, 1), TextSize = S.esp.labelSize, Font = Enum.Font.GothamBold,
         TextStrokeTransparency = 0.35, Visible = false, ZIndex = 3 }, espGui)
     s.highlight = nil
@@ -630,7 +665,7 @@ local function updateObjOverlay()
             if g.Parent then
                 local pos = info.isModel and g:GetPivot().Position or g.Position
                 local proj = cam:WorldToViewportPoint(pos)
-                if proj.Z > 0.1 then
+                if proj.Z > 0.05 then
                     shown = true
                     if E.chams then
                         if not slot.highlight or slot.highlight.Adornee ~= g then
@@ -712,15 +747,27 @@ local function destroyEntity(o)
     if o.highlight then pcall(function() o.highlight:Destroy() end) end
 end
 
-local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist, chams, target)
-    local centerPos = hrp.Position + Vector3.new(0, 1, 0)
-    local center = cam:WorldToViewportPoint(centerPos)
-    if center.Z <= 0.15 then
-        if head then
-            center = cam:WorldToViewportPoint(head.Position)
-            if center.Z <= 0.15 then return false end
-        else return false end
+local function getVisiblePoint(cam, hrp, head)
+    local candidates = {}
+    if head then
+        table.insert(candidates, head.Position + Vector3.new(0, 0.6, 0))
+        table.insert(candidates, head.Position)
     end
+    table.insert(candidates, hrp.Position + Vector3.new(0, 2, 0))
+    table.insert(candidates, hrp.Position + Vector3.new(0, 1, 0))
+    table.insert(candidates, hrp.Position)
+    for _, pos in ipairs(candidates) do
+        local sp = cam:WorldToViewportPoint(pos)
+        if sp.Z > 0.05 then
+            return sp, pos
+        end
+    end
+    return nil, nil
+end
+
+local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist, chams, target)
+    local center, centerPos = getVisiblePoint(cam, hrp, head)
+    if not center then return false end
 
     if chams and target then
         if not o.highlight or o.highlight.Adornee ~= target then
@@ -740,7 +787,7 @@ local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist, 
     local cx, cy = center.X, center.Y
     local headTop = head and (head.Position + Vector3.new(0, 0.6, 0)) or (hrp.Position + Vector3.new(0, 3, 0))
     local topProj = cam:WorldToViewportPoint(headTop)
-    local labelY = (topProj.Z > 0) and topProj.Y or (cy - 40)
+    local labelY = (topProj.Z > 0.05) and topProj.Y or (cy - 40)
 
     o.name.Visible = cfg.name
     if cfg.name then
@@ -810,7 +857,7 @@ local function updatePlayers()
             if hum and hrp then
                 local dist = (hrp.Position - camPos).Magnitude
                 if dist <= P.maxDistance then
-                    if hum.Health > 0 and head then
+                    if hum.Health > 0 then
                         local col = isFriend(plr) and C.Friend or C.Enemy
                         shown = drawEntity(o, cam, vp, hum, hrp, head, plr.DisplayName, col, P, dist, P.chams, char)
                     elseif hum.Health <= 0 then
@@ -828,7 +875,7 @@ local function clearPlayerEsp()
     for plr, o in pairs(playerEsp) do destroyEntity(o); playerEsp[plr] = nil end
 end
 
--- ---- ESP МОБОВ (зомби / враждебные / мирные) ----
+-- ---- ESP МОБОВ ----
 local zombieList = {}
 local zPool, zPrev = {}, 0
 
@@ -1219,13 +1266,12 @@ local function buildMenu()
     local pages = {}
     local parentOf = {
         pvp_players = "pvp", pvp_aim = "pvp",
-        pve_mobs = "pve", pve_ores = "pve", pve_chests = "pve",
+        pve_mobs = "pve", pve_ores = "pve",
     }
     local sideBtns = {}
 
     local function backButton(page) button("←  Назад", function() showPage(page) end) end
 
-    -- -- PVP --
     pages.pvp = function()
         section("PVP")
         toggleRow("ESP игроков", "⚙ — что показывать", function() return S.players.enabled end, function(v) S.players.enabled = v end, "pvp_players")
@@ -1264,15 +1310,16 @@ local function buildMenu()
         toggleRow("Авто-удар", "бить инструментом при наведении", function() return S.aim.autoHit end, function(v) S.aim.autoHit = v end)
     end
 
-    -- -- PVE --
     pages.pve = function()
         section("PVE — ГЛАВНЫЙ ПЕРЕКЛЮЧАТЕЛЬ")
         toggleRow("Мастер ESP", "включить все PVE-подсветки", function() return S.pve.master end, function(v) S.pve.master = v; forceScan = true end)
         section("ОБЪЕКТЫ (чамсы + подписи, без рамок)")
         toggleRow("Чамсы (Highlight)", "подсветка объектов сквозь стены", function() return S.esp.chams end, function(v) S.esp.chams = v end)
-        toggleRow("Сундуки", "все сундуки", function() return S.esp.chest end, function(v) S.esp.chest = v end, "pve_chests")
-        toggleRow("Сейфы и железный ящик", "фиолетовый / серый", function() return S.esp.safe end, function(v) S.esp.safe = v end)
+        toggleRow("Сундуки", "только сундуки", function() return S.esp.chest end, function(v) S.esp.chest = v end)
+        toggleRow("Сейфы", "фиолетовая подсветка", function() return S.esp.safe end, function(v) S.esp.safe = v end)
+        toggleRow("Железные ящики", "серая подсветка", function() return S.esp.iron end, function(v) S.esp.iron = v end)
         toggleRow("Бочки", "подсветка бочек", function() return S.esp.barrel end, function(v) S.esp.barrel = v end)
+        toggleRow("Большие руды (дрель)", "крупные узлы с названием", function() return S.esp.giantOre end, function(v) S.esp.giantOre = v end)
         toggleRow("Руда", "⚙ — типы; у каждой свой цвет", function() return S.esp.ore end, function(v) S.esp.ore = v end, "pve_ores")
         toggleRow("Деревья", "подсветка деревьев", function() return S.esp.tree end, function(v) S.esp.tree = v end)
         slider("Дальность объектов", 100, 2500, 100, function() return S.esp.maxDistance end, function(v) S.esp.maxDistance = v end, " м")
@@ -1284,8 +1331,8 @@ local function buildMenu()
         backButton("pve")
         section("МОБЫ — ЧТО ПОКАЗЫВАТЬ")
         toggleRow("Включить ESP мобов", "главный переключатель", function() return S.mobs.enabled end, function(v) S.mobs.enabled = v end)
-        toggleRow("Зомби всех видов", "Zombie*, CaveZombie, бруты и т.д.", function() return S.mobs.zombie end, function(v) S.mobs.zombie = v end)
-        toggleRow("Враждебные (волки, медведи...)", "волки, медведи, снапперы, койоты, кабаны, акулы", function() return S.mobs.hostile end, function(v) S.mobs.hostile = v end)
+        toggleRow("Зомби всех видов", "Zombie*, CaveZombie, бруты, боссы", function() return S.mobs.zombie end, function(v) S.mobs.zombie = v end)
+        toggleRow("Враждебные (волки, медведи...)", "волки, медведи, снапперы, койоты, кабаны, акулы, черви", function() return S.mobs.hostile end, function(v) S.mobs.hostile = v end)
         toggleRow("Мирные (птицы и животные)", "всё остальное с Humanoid", function() return S.mobs.peaceful end, function(v) S.mobs.peaceful = v end)
         section("ОТОБРАЖЕНИЕ")
         toggleRow("Чамсы (Highlight)", "подсветка сквозь стены", function() return S.mobs.chams end, function(v) S.mobs.chams = v end)
@@ -1300,20 +1347,12 @@ local function buildMenu()
         backButton("pve")
         section("ТИПЫ РУДЫ")
         toggleRow("Руда в ESP", "главный переключатель", function() return S.esp.ore end, function(v) S.esp.ore = v end)
+        toggleRow("Большие руды (дрель)", "отдельная категория с названием", function() return S.esp.giantOre end, function(v) S.esp.giantOre = v end)
         for _, ore in ipairs(ORE_TYPES) do
             toggleRow(ore.label, nil, function() return S.ores[ore.id] end, function(v) S.ores[ore.id] = v end)
         end
     end
 
-    pages.pve_chests = function()
-        backButton("pve")
-        section("СУНДУКИ")
-        toggleRow("Все сундуки", "маленькие и большие", function() return S.esp.chest end, function(v) S.esp.chest = v end)
-        info("Сейфы", "отдельный тумблер на вкладке PVE")
-        info("Железные ящики", "подсвечиваются вместе с сейфами")
-    end
-
-    -- -- ВИЗУАЛ --
     pages.visual = function()
         section("ОБЗОР")
         toggleRow("FOV экрана", "шире угол обзора — видно больше вокруг", function() return S.visual.fovEnabled end, function(v) S.visual.fovEnabled = v end)
@@ -1323,7 +1362,6 @@ local function buildMenu()
         toggleRow("Без темноты", "яркое освещение", function() return S.visual.noDark end, function(v) S.visual.noDark = v end)
     end
 
-    -- -- ТЕЛЕПОРТ --
     pages.tp = function()
         section("ПОЛЁТ")
         slider("Скорость полёта", 14, 140, 2, function() return S.misc.flySpeed end, function(v) S.misc.flySpeed = v end)
@@ -1368,13 +1406,14 @@ local function buildMenu()
             else toast("Магазин: не найдено рядом", C.Bad) end
         end)
         button("Ближайший сундук", tpReg({ chest = true }, "Сундук"))
-        button("Ближайшая руда", tpReg({ ore = true }, "Руда"))
-        button("Ближайшее дерево", tpReg({ tree = true }, "Дерево"))
         button("Ближайший сейф", tpReg({ safe = true }, "Сейф"))
+        button("Ближайший жел. ящик", tpReg({ iron = true }, "Жел. ящик"))
         button("Ближайшая бочка", tpReg({ barrel = true }, "Бочка"))
+        button("Ближайшая руда", tpReg({ ore = true }, "Руда"))
+        button("Ближайшая большая руда", tpReg({ giant_ore = true }, "Большая руда"))
+        button("Ближайшее дерево", tpReg({ tree = true }, "Дерево"))
     end
 
-    -- -- ДРУЗЬЯ --
     pages.friends = function()
         section("ДРУЗЬЯ")
         info("Авто-добавление", "друзья Roblox добавляются автоматически")
@@ -1401,7 +1440,6 @@ local function buildMenu()
         end
     end
 
-    -- -- НАСТРОЙКИ --
     pages.settings = function()
         section("СОХРАНЕНИЕ")
         if HAS_FS then info("Настройки сохраняются", FILE, C.Accent)
@@ -1437,7 +1475,6 @@ local function buildMenu()
         button("Выгрузить скрипт", function() genv.StenyUnload() end, C.Bad)
     end
 
-    -- ===== БОКОВОЕ МЕНЮ =====
     local SIDE = {
         { "pvp", "PVP" }, { "pve", "PVE" }, { "tp", "ТЕЛЕПОРТ" },
         { "visual", "ВИЗУАЛ" }, { "friends", "ДРУЗЬЯ" }, { "settings", "НАСТРОЙКИ" },
@@ -1474,10 +1511,17 @@ local function buildMenu()
 
     local minimized = false
     minimize.Activated:Connect(function()
+        local absPos = main.AbsolutePosition
         minimized = not minimized
         body.Visible = not minimized; side.Visible = not minimized
         main.Size = UDim2.fromOffset(600, minimized and 47 or 460)
         minimize.Text = minimized and "+" or "—"
+        task.defer(function()
+            if main and main.Parent then
+                local newSize = main.AbsoluteSize
+                main.Position = UDim2.fromOffset(absPos.X + newSize.X / 2, absPos.Y + newSize.Y / 2)
+            end
+        end)
     end)
 
     track(header.InputBegan:Connect(function(i)
