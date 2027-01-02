@@ -1,7 +1,9 @@
---[[ СТЕНЫ v14.1 — VNMA_OFFICIAL
+--[[ СТЕНЫ v15.1 — VNMA_OFFICIAL
   Аим: ПКМ (удержание). Меню: RightShift.
-  Настройки сохраняются на устройстве отдельно для каждого аккаунта (файл steny_v14_<UserId>.json).
-  По умолчанию всё выключено.
+  Настройки сохраняются на устройстве отдельно для каждого аккаунта (steny_v15_<UserId>.json).
+  ESP без рамок: чамсы (Highlight) + подписи. Мёртвые игроки = [Труп].
+  Мобы: зомби / враждебные (волки, медведи, снапперы...) / мирные.
+  Вкладки: PVP / PVE / Телепорт / Визуал / Друзья / Настройки.
 ]]
 
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
@@ -18,10 +20,10 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local VERSION = "v14.1"
+local VERSION = "v15.1"
 local TG = "VNMA_OFFICIAL"
-local FILE = "steny_v14_" .. tostring(player.UserId) .. ".json"
-local CFG_VER = 2
+local FILE = "steny_v15_" .. tostring(player.UserId) .. ".json"
+local CFG_VER = 4
 local MENU_KEY = Enum.KeyCode.RightShift
 local MAX_DISPLAY = 2147483647
 
@@ -42,39 +44,50 @@ local C = {
     Enemy = Color3.fromRGB(255, 170, 60),
     Friend = Color3.fromRGB(60, 255, 100),
     Zombie = Color3.fromRGB(255, 70, 70),
+    Hostile = Color3.fromRGB(255, 120, 40),
+    Peaceful = Color3.fromRGB(140, 220, 160),
+    Corpse = Color3.fromRGB(160, 160, 160),
+    Chest = Color3.fromRGB(255, 214, 90),
+    Safe = Color3.fromRGB(180, 120, 255),
+    Iron = Color3.fromRGB(170, 180, 195),
+    Barrel = Color3.fromRGB(190, 150, 100),
+    Tree = Color3.fromRGB(120, 210, 130),
 }
 
 -- ==================== КЛЮЧЕВЫЕ СЛОВА ====================
 local ORE_TYPES = {
-    { id = "iron", label = "Железо", kw = {"iron", "желез"} },
-    { id = "gold", label = "Золото", kw = {"gold", "золот"} },
-    { id = "diamond", label = "Алмаз", kw = {"diamond", "алмаз"} },
-    { id = "titanium", label = "Титан", kw = {"titanium", "титан"} },
-    { id = "coal", label = "Уголь", kw = {"coal", "уголь"} },
-    { id = "copper", label = "Медь", kw = {"copper", "медь"} },
-    { id = "sulfur", label = "Сера", kw = {"sulfur", "sulphur", "сера"} },
-    { id = "crystal", label = "Кристалл", kw = {"crystal", "кристалл"} },
-    { id = "gem", label = "Самоцвет", kw = {"gem", "самоцвет"} },
-    { id = "stone", label = "Камень", kw = {"stone", "камень", "rock", "скала"} },
+    { id = "iron",     label = "Железо",    kw = {"iron", "желез", "metal", "металл", "node", "узел"} },
+    { id = "gold",     label = "Золото",    kw = {"gold", "золот"} },
+    { id = "diamond",  label = "Алмаз",     kw = {"diamond", "алмаз"} },
+    { id = "titanium", label = "Титан",     kw = {"titanium", "титан"} },
+    { id = "tungsten", label = "Вольфрам",  kw = {"tungsten", "вольфрам"} },
+    { id = "coal",     label = "Уголь",     kw = {"coal", "уголь"} },
+    { id = "copper",   label = "Медь",      kw = {"copper", "медь"} },
+    { id = "sulfur",   label = "Сера",      kw = {"sulfur", "sulphur", "сера"} },
+    { id = "crystal",  label = "Кристалл",  kw = {"crystal", "кристалл"} },
+    { id = "gem",      label = "Самоцвет",  kw = {"gem", "самоцвет"} },
+    { id = "salt",     label = "Соль",      kw = {"salt", "соль"} },
+    { id = "stone",    label = "Камень",    kw = {"stone", "камень", "rock", "скала", "boulder", "валун"} },
 }
 local ORE_LABEL = {}
 for _, o in ipairs(ORE_TYPES) do ORE_LABEL[o.id] = o.label end
--- у каждой руды свой цвет; сера и золото — золотые
 local ORE_COL = {
     iron = Color3.fromRGB(215, 150, 120),
     gold = Color3.fromRGB(255, 205, 30),
     sulfur = Color3.fromRGB(255, 205, 30),
     diamond = Color3.fromRGB(90, 225, 255),
     titanium = Color3.fromRGB(150, 185, 235),
+    tungsten = Color3.fromRGB(140, 140, 160),
     coal = Color3.fromRGB(125, 125, 138),
     copper = Color3.fromRGB(230, 120, 50),
     crystal = Color3.fromRGB(200, 120, 255),
     gem = Color3.fromRGB(255, 95, 170),
+    salt = Color3.fromRGB(240, 240, 245),
     stone = Color3.fromRGB(170, 170, 150),
 }
 local ORE_COL_DEFAULT = Color3.fromRGB(140, 255, 190)
 
-local CHEST_KW = {"chest", "сундук", "crate", "ящик", "locker", "supply", "airdrop", "короб"}
+local CHEST_KW = {"chest", "сундук", "crate", "ящик", "locker", "supply", "airdrop", "короб", "hullbarrel"}
 local CHEST_TAGS = {"Chest", "Container", "Crate", "LootChest"}
 local SAFE_KW = {"safe", "сейф", "vault", "хранилище"}
 local SAFE_TAGS = {"Safe", "Vault"}
@@ -84,9 +97,10 @@ local BARREL_KW = {"barrel", "бочка", "бочонок", "keg"}
 local BARREL_TAGS = {"Barrel", "Keg"}
 local ORE_KW = {"ore", "руд", "mineral", "минерал", "crystal", "кристалл", "gem", "самоцвет", "vein", "жила",
     "titanium", "титан", "iron", "желез", "gold", "золот", "diamond", "алмаз", "coal", "уголь",
-    "stone", "камень", "rock", "скала"}
+    "tungsten", "вольфрам", "copper", "медь", "sulfur", "сера", "salt", "соль",
+    "metalnode", "metal node", "stonepickup", "stone", "камень", "rock", "скала", "boulder", "валун"}
 local ORE_TAGS = {"Ore", "Mineral", "Rock"}
-local TREE_KW = {"tree", "дерев", "trunk", "ствол", "pine", "oak", "birch", "сосн", "дуб", "берёз", "heartwood", "deadwood"}
+local TREE_KW = {"tree", "дерев", "trunk", "ствол", "pine", "oak", "birch", "сосн", "дуб", "берёз", "heartwood", "deadwood", "willow", "ива"}
 local TREE_TAGS = {"Tree", "Wood", "ResourceTree"}
 local SELL_KW = {"sell", "прода", "shop", "магазин", "trader", "торгов", "market", "workbench", "верстак"}
 local TOOL_KW = {"pick", "axe", "кирк", "топор", "молот", "hammer", "drill", "бур", "saw", "пила",
@@ -97,14 +111,27 @@ local WALL_DIRS = {
     E = {"e", "east", "восток"}, W = {"w", "west", "запад"},
 }
 
--- ==================== НАСТРОЙКИ (всё выключено по умолчанию) ====================
+-- Классы мобов
+local MOB_ZOMBIE = {"zombie", "walker", "runner", "brute", "bloater", "spitter", "archer",
+    "thunderhead", "harbourmaster", "chief", "matron", "custodian", "specimen", "foreman",
+    "sunken", "lode", "mire", "patient", "thawed", "bloom", "lunge", "spear", "cavezombie"}
+
+-- Враждебные животные (не зомби): волки, медведи, снапперы, койоты, кабаны и т.д.
+local MOB_HOSTILE = {"wolf", "bear", "snapper", "coyote", "dog", "hound", "boar", "fox",
+    "lynx", "cougar", "panther", "spider", "scorpion", "rat", "bat", "wolverine", "badger",
+    "crocodile", "alligator", "shark", "predator"}
+
+-- ==================== НАСТРОЙКИ ====================
 local DEFAULTS = {
-    esp = { chest = false, safe = false, barrel = false, ore = false, tree = false, maxDistance = 2000 },
+    pve = { master = false },
+    esp = { chest = false, safe = false, barrel = false, ore = false, tree = false,
+            chams = false, maxDistance = 2000, labelSize = 12 },
     ores = {},
-    players = { enabled = false, box = true, name = true, dist = true, hp = true,
+    mobs = { enabled = false, zombie = true, hostile = true, peaceful = true,
+             chams = false, name = true, dist = true, hp = true, tracer = false,
+             maxDistance = 2000 },
+    players = { enabled = false, chams = false, name = true, dist = true, hp = true,
                 tracer = false, maxDistance = 1500 },
-    zombies = { enabled = false, box = true, name = true, dist = true, hp = true,
-                tracer = false, maxDistance = 2000 },
     aim = { enabled = false, showFov = true, fov = 80, part = "head", smooth = 1, method = "camera",
             wallCheck = true, friendCheck = true, predict = true, autoHit = true },
     visual = { fovEnabled = false, fov = 100, noFog = false, noDark = false },
@@ -118,7 +145,6 @@ local function deepCopy(t)
     for k, v in pairs(t) do r[k] = (type(v) == "table") and deepCopy(v) or v end
     return r
 end
-
 local function merge(dst, src)
     if type(src) ~= "table" then return end
     for k, v in pairs(dst) do
@@ -141,7 +167,6 @@ local function loadConfig()
     end)
     if ok and type(data) == "table" then
         merge(S, data)
-        if data.cfgVer ~= CFG_VER then S.esp.maxDistance = DEFAULTS.esp.maxDistance end
         S.cfgVer = CFG_VER
         if type(data.friends) == "table" then
             for _, id in ipairs(data.friends) do if type(id) == "number" then Friends[id] = true end end
@@ -158,7 +183,6 @@ local function saveNow()
     local ok, err = pcall(function() writefile(FILE, HttpService:JSONEncode(S)) end)
     if not ok then warn("[СТЕНЫ] не удалось сохранить: " .. tostring(err)) end
 end
-
 local saveQueued = false
 local function save()
     if saveQueued then return end
@@ -256,7 +280,7 @@ for _, n in ipairs({ "StenyESP", "StenyMenu", "StenyRedesigned" }) do
     local a = root:FindFirstChild(n); if a then a:Destroy() end
     local b = playerGui:FindFirstChild(n); if b then b:Destroy() end
 end
--- ESP живёт в отдельном GUI: прячешь меню — ESP остаётся
+
 local espGui = mk("ScreenGui", { Name = "StenyESP", ResetOnSpawn = false, IgnoreGuiInset = true,
     DisplayOrder = MAX_DISPLAY - 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 local menuGui = mk("ScreenGui", { Name = "StenyMenu", ResetOnSpawn = false, IgnoreGuiInset = true,
@@ -311,7 +335,6 @@ local function restoreVisuals()
         applied.fov = false
     end
 end
-
 local function visualTick()
     local V = S.visual
     if V.noFog then
@@ -401,12 +424,13 @@ local function nearestByKeywords(list, radius)
     return best, bd
 end
 
--- ==================== РЕЕСТР ОБЪЕКТОВ (сундуки, руда, зомби — на любой дистанции) ====================
+-- ==================== РЕЕСТР ОБЪЕКТОВ ====================
 local objCache = setmetatable({}, { __mode = "k" })
 local groupCache = setmetatable({}, { __mode = "k" })
-local registry = {}      -- group -> info
-local zombies = {}       -- model -> humanoid
-local registryState = 0  -- 0 не запущен, 1 индексация, 2 готово
+local registry = {}
+local zombies = {}
+local mobType = {}
+local registryState = 0
 
 local function groupSize(model)
     local g = groupCache[model]
@@ -429,17 +453,16 @@ end
 
 local function describe(info)
     local c = info.cat
-    if c == "chest" then return "сундук", Color3.fromRGB(255, 214, 90)
-    elseif c == "safe" then return "сейф", Color3.fromRGB(180, 120, 255)
-    elseif c == "iron" then return "жел. ящик", Color3.fromRGB(170, 180, 195)
-    elseif c == "barrel" then return "бочка", Color3.fromRGB(190, 150, 100)
+    if c == "chest" then return "сундук", C.Chest
+    elseif c == "safe" then return "сейф", C.Safe
+    elseif c == "iron" then return "жел. ящик", C.Iron
+    elseif c == "barrel" then return "бочка", C.Barrel
     elseif c == "ore" then
         return (info.oreId and ORE_LABEL[info.oreId]) or "руда", (info.oreId and ORE_COL[info.oreId]) or ORE_COL_DEFAULT
     end
-    return "дерево", Color3.fromRGB(120, 210, 130)
+    return "дерево", C.Tree
 end
 
--- часть внутри модели с Humanoid (зомби, игроки, NPC) — не объект
 local function inHumanoidModel(part)
     local p = part.Parent
     while p and p ~= workspace do
@@ -483,11 +506,24 @@ local function register(part)
     local info = classifyPart(part)
     if info then registry[info.group] = info end
 end
+
+local function looksLikeMobName(name)
+    local n = tostring(name):lower()
+    for _, k in ipairs(MOB_ZOMBIE) do if n:find(k, 1, true) then return "zombie" end end
+    for _, k in ipairs(MOB_HOSTILE) do if n:find(k, 1, true) then return "hostile" end end
+    return "peaceful"
+end
+
 local function registerHum(h)
     local model = h.Parent
-    if model and model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
-        zombies[model] = h
+    if not model or not model:IsA("Model") then return end
+    if Players:GetPlayerFromCharacter(model) then return end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character == model then return end
     end
+    if h.Health <= 0 then return end
+    zombies[model] = h
+    mobType[model] = looksLikeMobName(model.Name)
 end
 
 local function ensureRegistry()
@@ -534,7 +570,7 @@ local function nearestRegistry(cats)
     return best, bd
 end
 
--- ==================== ESP ОБЪЕКТОВ (обводка — квадрат на экране, без Highlight) ====================
+-- ==================== ESP ОБЪЕКТОВ ====================
 local function wantedInfo(info)
     local E = S.esp
     local c = info.cat
@@ -549,6 +585,7 @@ end
 local scanList = {}
 local function scanObjects()
     local E = S.esp
+    if not S.pve.master then scanList = {}; return end
     if not (E.chest or E.safe or E.barrel or E.ore or E.tree) then scanList = {}; return end
     ensureRegistry()
     local cam = workspace.CurrentCamera
@@ -563,44 +600,25 @@ local function scanObjects()
         end
     end
     table.sort(list, function(a, b) return a.dist < b.dist end)
-    for i = #list, 121, -1 do list[i] = nil end
+    for i = #list, 401, -1 do list[i] = nil end
     scanList = list
-end
-
-local function projectBox(cam, cf, size)
-    local hx, hy, hz = size.X / 2, size.Y / 2, size.Z / 2
-    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
-    for ix = -1, 1, 2 do
-        for iy = -1, 1, 2 do
-            for iz = -1, 1, 2 do
-                local sp = cam:WorldToViewportPoint(cf * Vector3.new(ix * hx, iy * hy, iz * hz))
-                if sp.Z <= 0 then return nil end
-                if sp.X < minX then minX = sp.X end
-                if sp.X > maxX then maxX = sp.X end
-                if sp.Y < minY then minY = sp.Y end
-                if sp.Y > maxY then maxY = sp.Y end
-            end
-        end
-    end
-    return minX, minY, maxX, maxY
 end
 
 local objSlots = {}
 local objPrev = 0
 local function newSlot()
     local s = { lastD = -1 }
-    s.box = mk("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 2 }, espGui)
-    s.stroke = mk("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, s.box)
-    s.label = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(180, 14),
-        AnchorPoint = Vector2.new(0.5, 1), TextSize = 12, Font = Enum.Font.GothamBold,
+    s.label = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(200, 14),
+        AnchorPoint = Vector2.new(0.5, 1), TextSize = S.esp.labelSize, Font = Enum.Font.GothamBold,
         TextStrokeTransparency = 0.35, Visible = false, ZIndex = 3 }, espGui)
+    s.highlight = nil
     return s
 end
-local function hideSlot(s) s.box.Visible = false; s.label.Visible = false end
 
 local function updateObjOverlay()
     local cam = workspace.CurrentCamera
-    local n = #scanList
+    local n = S.pve.master and #scanList or 0
+    local E = S.esp
     if cam and n > 0 then
         local camPos = cam.CFrame.Position
         for i = 1, n do
@@ -610,46 +628,66 @@ local function updateObjOverlay()
             if not slot then slot = newSlot(); objSlots[i] = slot end
             local shown = false
             if g.Parent then
-                local pivot = info.isModel and g:GetPivot() or g.CFrame
-                local cf = pivot * info.off
-                local x0, y0, x1, y1 = projectBox(cam, cf, info.size)
-                if x0 then
+                local pos = info.isModel and g:GetPivot().Position or g.Position
+                local proj = cam:WorldToViewportPoint(pos)
+                if proj.Z > 0.1 then
                     shown = true
-                    local w, h = math.max(x1 - x0, 8), math.max(y1 - y0, 8)
-                    slot.box.Position = UDim2.fromOffset(x0, y0); slot.box.Size = UDim2.fromOffset(w, h)
-                    slot.stroke.Color = info.col
-                    slot.box.Visible = true
-                    local d = math.floor((cf.Position - camPos).Magnitude)
+                    if E.chams then
+                        if not slot.highlight or slot.highlight.Adornee ~= g then
+                            if slot.highlight then slot.highlight.Adornee = g
+                            else
+                                slot.highlight = mk("Highlight", { FillColor = info.col, OutlineColor = info.col,
+                                    FillTransparency = 0.65, OutlineTransparency = 0.1,
+                                    DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = g }, espGui)
+                            end
+                        end
+                        slot.highlight.FillColor = info.col
+                        slot.highlight.OutlineColor = info.col
+                        slot.highlight.Enabled = true
+                    elseif slot.highlight then
+                        slot.highlight.Enabled = false
+                    end
+                    local d = math.floor((pos - camPos).Magnitude)
                     if d ~= slot.lastD or slot.lastInfo ~= info then
                         slot.lastD = d; slot.lastInfo = info
                         slot.label.Text = info.label .. " [" .. d .. "]"
                         slot.label.TextColor3 = info.col
                     end
-                    slot.label.Position = UDim2.fromOffset(x0 + w / 2, y0 - 2)
+                    slot.label.Position = UDim2.fromOffset(proj.X, proj.Y - 2)
                     slot.label.Visible = true
                 end
             end
-            if not shown then hideSlot(slot) end
+            if not shown then
+                slot.label.Visible = false
+                if slot.highlight then slot.highlight.Enabled = false end
+            end
         end
     end
-    for i = n + 1, objPrev do if objSlots[i] then hideSlot(objSlots[i]) end end
+    for i = n + 1, objPrev do
+        if objSlots[i] then
+            objSlots[i].label.Visible = false
+            if objSlots[i].highlight then objSlots[i].highlight.Enabled = false end
+        end
+    end
     objPrev = n
 end
+
 local function clearObjOverlay()
     for i, s in pairs(objSlots) do
-        pcall(function() s.box:Destroy(); s.label:Destroy() end)
+        pcall(function()
+            if s.label then s.label:Destroy() end
+            if s.highlight then s.highlight:Destroy() end
+        end)
         objSlots[i] = nil
     end
     objPrev = 0
 end
 
--- ==================== ESP СУЩЕСТВ (игроки и зомби, обычные GUI) ====================
+-- ==================== ESP СУЩЕСТВ ====================
 local function newEntityEsp()
     local o = {}
-    o.box = mk("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 2 }, espGui)
-    o.boxStroke = mk("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.box)
     local function txt(anchorY)
-        return mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(180, 14),
+        return mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 14),
             AnchorPoint = Vector2.new(0.5, anchorY), TextSize = 13, Font = Enum.Font.GothamBold,
             TextStrokeTransparency = 0.3, Visible = false, ZIndex = 3 }, espGui)
     end
@@ -661,54 +699,74 @@ local function newEntityEsp()
     o.tracer = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false, ZIndex = 1 }, espGui)
     return o
 end
+
 local function hideEntity(o)
-    o.box.Visible = false; o.name.Visible = false; o.dist.Visible = false
+    o.name.Visible = false; o.dist.Visible = false
     o.hpBg.Visible = false; o.tracer.Visible = false
+    if o.highlight then o.highlight.Enabled = false end
 end
 local function destroyEntity(o)
-    for _, k in ipairs({ "box", "name", "dist", "hpBg", "tracer" }) do
+    for _, k in ipairs({ "name", "dist", "hpBg", "tracer" }) do
         if o[k] then pcall(function() o[k]:Destroy() end) end
     end
+    if o.highlight then pcall(function() o.highlight:Destroy() end) end
 end
 
-local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist)
-    local topPos = head and (head.Position + Vector3.new(0, 0.7, 0)) or (hrp.Position + Vector3.new(0, 3, 0))
-    local top = cam:WorldToViewportPoint(topPos)
-    local bot = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.2, 0))
-    if top.Z <= 0 or bot.Z <= 0 then return false end
-    local h = math.abs(bot.Y - top.Y)
-    if h < 4 then return false end
-    local w = h * 0.55
-    local cx = (top.X + bot.X) / 2
-    local x, y = cx - w / 2, math.min(top.Y, bot.Y)
-
-    o.box.Visible = cfg.box
-    if cfg.box then
-        o.box.Position = UDim2.fromOffset(x, y); o.box.Size = UDim2.fromOffset(w, h)
-        o.boxStroke.Color = col
+local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist, chams, target)
+    local centerPos = hrp.Position + Vector3.new(0, 1, 0)
+    local center = cam:WorldToViewportPoint(centerPos)
+    if center.Z <= 0.15 then
+        if head then
+            center = cam:WorldToViewportPoint(head.Position)
+            if center.Z <= 0.15 then return false end
+        else return false end
     end
+
+    if chams and target then
+        if not o.highlight or o.highlight.Adornee ~= target then
+            if o.highlight then o.highlight.Adornee = target
+            else
+                o.highlight = mk("Highlight", { FillColor = col, OutlineColor = col, FillTransparency = 0.65,
+                    OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = target }, espGui)
+            end
+        end
+        o.highlight.FillColor = col
+        o.highlight.OutlineColor = col
+        o.highlight.Enabled = true
+    elseif o.highlight then
+        o.highlight.Enabled = false
+    end
+
+    local cx, cy = center.X, center.Y
+    local headTop = head and (head.Position + Vector3.new(0, 0.6, 0)) or (hrp.Position + Vector3.new(0, 3, 0))
+    local topProj = cam:WorldToViewportPoint(headTop)
+    local labelY = (topProj.Z > 0) and topProj.Y or (cy - 40)
+
     o.name.Visible = cfg.name
     if cfg.name then
-        o.name.Position = UDim2.fromOffset(cx, y - 2); o.name.TextColor3 = col
+        o.name.Position = UDim2.fromOffset(cx, labelY - 2)
+        o.name.TextColor3 = col
         if o.name.Text ~= nameText then o.name.Text = nameText end
     end
     o.dist.Visible = cfg.dist
     if cfg.dist then
-        o.dist.Position = UDim2.fromOffset(cx, y + h + 2); o.dist.TextColor3 = col
+        o.dist.Position = UDim2.fromOffset(cx, labelY + 14)
+        o.dist.TextColor3 = col
         o.dist.Text = "[" .. math.floor(dist) .. "]"
     end
     o.hpBg.Visible = cfg.hp
     if cfg.hp then
         local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-        o.hpBg.Position = UDim2.fromOffset(x - 6, y); o.hpBg.Size = UDim2.fromOffset(3, h)
-        o.hpFill.Size = UDim2.fromScale(1, pct)
+        o.hpBg.Position = UDim2.fromOffset(cx - 40, labelY + 30)
+        o.hpBg.Size = UDim2.fromOffset(80, 4)
+        o.hpFill.Size = UDim2.fromScale(pct, 1)
         o.hpFill.BackgroundColor3 = pct > 0.6 and Color3.fromRGB(60, 235, 100)
             or (pct > 0.3 and Color3.fromRGB(255, 220, 40) or Color3.fromRGB(255, 60, 60))
     end
     o.tracer.Visible = cfg.tracer
     if cfg.tracer then
         local fx, fy = vp.X / 2, vp.Y
-        local tx, ty = cx, y + h
+        local tx, ty = cx, labelY
         local dx, dy = tx - fx, ty - fy
         o.tracer.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
         o.tracer.Position = UDim2.fromOffset((fx + tx) / 2, (fy + ty) / 2)
@@ -718,7 +776,7 @@ local function drawEntity(o, cam, vp, hum, hrp, head, nameText, col, cfg, dist)
     return true
 end
 
--- игроки
+-- ---- ESP ИГРОКОВ ----
 local playerEsp = {}
 local playersShown = false
 track(Players.PlayerRemoving:Connect(function(plr)
@@ -749,27 +807,33 @@ local function updatePlayers()
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             local head = char and char:FindFirstChild("Head")
             local shown = false
-            if hum and hrp and head and hum.Health > 0 then
+            if hum and hrp then
                 local dist = (hrp.Position - camPos).Magnitude
                 if dist <= P.maxDistance then
-                    local col = isFriend(plr) and C.Friend or C.Enemy
-                    shown = drawEntity(o, cam, vp, hum, hrp, head, plr.DisplayName, col, P, dist)
+                    if hum.Health > 0 and head then
+                        local col = isFriend(plr) and C.Friend or C.Enemy
+                        shown = drawEntity(o, cam, vp, hum, hrp, head, plr.DisplayName, col, P, dist, P.chams, char)
+                    elseif hum.Health <= 0 then
+                        local corpseCfg = { name = true, dist = P.dist, hp = false, tracer = P.tracer }
+                        shown = drawEntity(o, cam, vp, hum, hrp, head or hrp, "[Труп]", C.Corpse, corpseCfg, dist, P.chams, char)
+                    end
                 end
             end
             if not shown then hideEntity(o) end
         end
     end
 end
+
 local function clearPlayerEsp()
     for plr, o in pairs(playerEsp) do destroyEntity(o); playerEsp[plr] = nil end
 end
 
--- зомби (любые NPC с Humanoid, не игроки)
+-- ---- ESP МОБОВ (зомби / враждебные / мирные) ----
 local zombieList = {}
 local zPool, zPrev = {}, 0
 
 local function refreshZombies()
-    local Z = S.zombies
+    local Z = S.mobs
     if not Z.enabled then zombieList = {}; return end
     ensureRegistry()
     local cam = workspace.CurrentCamera
@@ -780,21 +844,31 @@ local function refreshZombies()
     for model, hum in pairs(zombies) do
         if not model.Parent or model == myChar or Players:GetPlayerFromCharacter(model) then
             zombies[model] = nil
+            mobType[model] = nil
         else
             local hrp = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
             if hrp and hum.Health > 0 then
-                local d = (hrp.Position - camPos).Magnitude
-                if d <= Z.maxDistance then list[#list + 1] = { model = model, hum = hum, hrp = hrp, dist = d } end
+                local typ = mobType[model] or "peaceful"
+                local want
+                if typ == "zombie" then want = Z.zombie
+                elseif typ == "hostile" then want = Z.hostile
+                else want = Z.peaceful end
+                if want then
+                    local d = (hrp.Position - camPos).Magnitude
+                    if d <= Z.maxDistance then
+                        list[#list + 1] = { model = model, hum = hum, hrp = hrp, dist = d, typ = typ }
+                    end
+                end
             end
         end
     end
     table.sort(list, function(a, b) return a.dist < b.dist end)
-    for i = #list, 61, -1 do list[i] = nil end
+    for i = #list, 81, -1 do list[i] = nil end
     zombieList = list
 end
 
 local function updateZombies()
-    local Z = S.zombies
+    local Z = S.mobs
     local cam = workspace.CurrentCamera
     local n = 0
     if Z.enabled and cam then
@@ -807,7 +881,12 @@ local function updateZombies()
                 local o = zPool[n]
                 if not o then o = newEntityEsp(); zPool[n] = o end
                 local dist = (hrp.Position - camPos).Magnitude
-                if not drawEntity(o, cam, vp, hum, hrp, model:FindFirstChild("Head"), "зомби", C.Zombie, Z, dist) then
+                local typ = z.typ or "peaceful"
+                local col, nm
+                if typ == "zombie" then col, nm = C.Zombie, "зомби"
+                elseif typ == "hostile" then col, nm = C.Hostile, "хищник"
+                else col, nm = C.Peaceful, "животное" end
+                if not drawEntity(o, cam, vp, hum, hrp, model:FindFirstChild("Head"), nm, col, Z, dist, Z.chams, model) then
                     hideEntity(o)
                 end
             end
@@ -816,6 +895,7 @@ local function updateZombies()
     for i = n + 1, zPrev do if zPool[i] then hideEntity(zPool[i]) end end
     zPrev = n
 end
+
 local function clearZombieEsp()
     for i, o in pairs(zPool) do destroyEntity(o); zPool[i] = nil end
     zPrev = 0
@@ -908,7 +988,6 @@ local function aimStep(dt)
         local hr = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
         if hr then goal = goal + hr.AssemblyLinearVelocity * 0.08 end
     end
-    -- плавность: 1 = мгновенная фиксация на цели, 0.005 = очень плавно; не зависит от FPS
     local k = math.clamp(A.smooth, 0.005, 1)
     local alpha = 1
     if k < 1 then alpha = 1 - (1 - k) ^ (math.clamp(dt or 0.016, 0, 0.1) * 60) end
@@ -959,7 +1038,7 @@ local function buildMenu()
     local function place(inst) layoutOrder = layoutOrder + 1; inst.LayoutOrder = layoutOrder; inst.Parent = body; return inst end
 
     main = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(600, 420), BackgroundColor3 = C.Bg, BorderSizePixel = 0 }, menuGui)
+        Size = UDim2.fromOffset(600, 460), BackgroundColor3 = C.Bg, BorderSizePixel = 0 }, menuGui)
     round(main, 12)
     mk("UIStroke", { Color = C.AccentDark, Thickness = 1.5, Transparency = 0.1 }, main)
     local us = mk("UIScale", nil, main)
@@ -967,12 +1046,11 @@ local function buildMenu()
         local cam = workspace.CurrentCamera
         if not cam then return end
         local v = cam.ViewportSize
-        us.Scale = math.clamp(math.min(v.X / 680, v.Y / 500), 0.55, 1)
+        us.Scale = math.clamp(math.min(v.X / 680, v.Y / 540), 0.55, 1)
     end
     rescale()
     if workspace.CurrentCamera then track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)) end
 
-    -- шапка
     local header = mk("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, main)
     round(header, 12)
     mk("Frame", { Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = C.Panel, BorderSizePixel = 0 }, header)
@@ -981,24 +1059,21 @@ local function buildMenu()
     local brand = lbl(header, "СТЕНЫ", 20, C.Accent, Enum.Font.GothamBold)
     brand.Position = UDim2.fromOffset(16, 4); brand.Size = UDim2.fromOffset(120, 24)
     local sub = lbl(header, VERSION .. " · VNMA · RShift — меню", 10, C.Muted)
-    sub.Position = UDim2.fromOffset(17, 27); sub.Size = UDim2.fromOffset(300, 12)
+    sub.Position = UDim2.fromOffset(17, 27); sub.Size = UDim2.fromOffset(320, 12)
     local minimize = mk("TextButton", { Size = UDim2.fromOffset(34, 28), Position = UDim2.new(1, -44, 0, 8),
         BackgroundColor3 = C.Panel2, Text = "—", TextColor3 = C.Text, TextSize = 16, Font = Enum.Font.GothamBold,
         AutoButtonColor = false }, header)
     round(minimize, 8)
 
-    -- боковая панель
     local side = mk("Frame", { Position = UDim2.fromOffset(10, 58), Size = UDim2.new(0, 130, 1, -68), BackgroundTransparency = 1 }, main)
     mk("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, side)
 
-    -- контент
     body = mk("ScrollingFrame", { Position = UDim2.fromOffset(150, 58), Size = UDim2.new(1, -160, 1, -68),
         BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.Accent,
         AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, main)
     mk("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, body)
     mk("UIPadding", { PaddingBottom = UDim.new(0, 8), PaddingRight = UDim.new(0, 4) }, body)
 
-    -- тост
     local toastFrame = mk("Frame", { Size = UDim2.new(0, 300, 0, 28), AnchorPoint = Vector2.new(0.5, 1),
         Position = UDim2.new(0.5, 70, 1, -8), BackgroundColor3 = C.Panel3, BackgroundTransparency = 1,
         BorderSizePixel = 0, ZIndex = 20 }, main)
@@ -1015,7 +1090,6 @@ local function buildMenu()
         end)
     end
 
-    -- ----- компоненты -----
     local function section(t)
         local l = lbl(body, t, 11, C.Accent, Enum.Font.GothamBold)
         l.Size = UDim2.new(1, -8, 0, 20); place(l)
@@ -1141,60 +1215,89 @@ local function buildMenu()
         paint()
     end
 
-    -- ----- страницы -----
+    -- ===== СТРАНИЦЫ =====
     local pages = {}
-    local parentOf = { esp_players = "esp", esp_zombies = "esp", ores = "esp", aim_cfg = "aim" }
+    local parentOf = {
+        pvp_players = "pvp", pvp_aim = "pvp",
+        pve_mobs = "pve", pve_ores = "pve", pve_chests = "pve",
+    }
     local sideBtns = {}
 
-    local function backButton(page)
-        button("←  Назад", function() showPage(page) end)
-    end
-    local function aimFovControls()
-        toggleRow("Показывать круг FOV", "круг захвата вокруг прицела", function() return S.aim.showFov end, function(v) S.aim.showFov = v end)
+    local function backButton(page) button("←  Назад", function() showPage(page) end) end
+
+    -- -- PVP --
+    pages.pvp = function()
+        section("PVP")
+        toggleRow("ESP игроков", "⚙ — что показывать", function() return S.players.enabled end, function(v) S.players.enabled = v end, "pvp_players")
+        toggleRow("Аимбот", "⚙ — точка, метод, проверки", function() return S.aim.enabled end, function(v) S.aim.enabled = v end, "pvp_aim")
+        section("FOV ЗАХВАТА")
+        toggleRow("Показывать круг FOV", "круг вокруг прицела", function() return S.aim.showFov end, function(v) S.aim.showFov = v end)
         slider("Радиус захвата", 10, 400, 5, function() return S.aim.fov end, function(v) S.aim.fov = v end, " px")
-    end
-    local function aimSmoothControl()
+        section("ПЛАВНОСТЬ")
         slider("Плавность (1 = приклеить)", 0.005, 1, 0.005, function() return S.aim.smooth end, function(v) S.aim.smooth = v end)
     end
-    local function entityToggles(cfg)
-        toggleRow("Бокс", "рамка вокруг цели", function() return cfg().box end, function(v) cfg().box = v end)
-        toggleRow("Ник", "имя над головой", function() return cfg().name end, function(v) cfg().name = v end)
-        toggleRow("Дистанция", "расстояние под целью", function() return cfg().dist end, function(v) cfg().dist = v end)
-        toggleRow("HP", "полоса здоровья слева", function() return cfg().hp end, function(v) cfg().hp = v end)
-        toggleRow("Трейсер", "линия от низа экрана", function() return cfg().tracer end, function(v) cfg().tracer = v end)
-    end
 
-    pages.esp = function()
-        section("ОБЪЕКТЫ (обводка — квадрат)")
-        toggleRow("Сундуки", "все сундуки", function() return S.esp.chest end, function(v) S.esp.chest = v end)
-        toggleRow("Сейфы и железный ящик", "фиолетовый / серый", function() return S.esp.safe end, function(v) S.esp.safe = v end)
-        toggleRow("Бочки", "подсветка бочек", function() return S.esp.barrel end, function(v) S.esp.barrel = v end)
-        toggleRow("Руда", "⚙ — типы; у каждой свой цвет", function() return S.esp.ore end, function(v) S.esp.ore = v end, "ores")
-        toggleRow("Деревья", "подсветка деревьев", function() return S.esp.tree end, function(v) S.esp.tree = v end)
-        slider("Дальность объектов", 100, 2000, 100, function() return S.esp.maxDistance end, function(v) S.esp.maxDistance = v end, " м")
-        section("СУЩЕСТВА")
-        toggleRow("ESP игроков", "⚙ — что показывать", function() return S.players.enabled end, function(v) S.players.enabled = v end, "esp_players")
-        toggleRow("ESP зомби", "⚙ — что показывать", function() return S.zombies.enabled end, function(v) S.zombies.enabled = v end, "esp_zombies")
-    end
-
-    pages.esp_players = function()
-        backButton("esp")
+    pages.pvp_players = function()
+        backButton("pvp")
         section("ESP ИГРОКОВ — ЧТО ПОКАЗЫВАТЬ")
         toggleRow("Включить ESP игроков", "главный переключатель", function() return S.players.enabled end, function(v) S.players.enabled = v end)
-        entityToggles(function() return S.players end)
+        toggleRow("Чамсы (Highlight)", "подсветка модели сквозь стены", function() return S.players.chams end, function(v) S.players.chams = v end)
+        toggleRow("Ник", "имя над головой", function() return S.players.name end, function(v) S.players.name = v end)
+        toggleRow("Дистанция", "расстояние под игроком", function() return S.players.dist end, function(v) S.players.dist = v end)
+        toggleRow("HP", "полоса здоровья", function() return S.players.hp end, function(v) S.players.hp = v end)
+        toggleRow("Трейсер", "линия от низа экрана", function() return S.players.tracer end, function(v) S.players.tracer = v end)
         slider("Макс. дистанция", 100, 3000, 100, function() return S.players.maxDistance end, function(v) S.players.maxDistance = v end, " м")
     end
 
-    pages.esp_zombies = function()
-        backButton("esp")
-        section("ESP ЗОМБИ — ЧТО ПОКАЗЫВАТЬ")
-        toggleRow("Включить ESP зомби", "все NPC с Humanoid (не игроки)", function() return S.zombies.enabled end, function(v) S.zombies.enabled = v end)
-        entityToggles(function() return S.zombies end)
-        slider("Макс. дистанция", 100, 3000, 100, function() return S.zombies.maxDistance end, function(v) S.zombies.maxDistance = v end, " м")
+    pages.pvp_aim = function()
+        backButton("pvp")
+        section("НАСТРОЙКИ АИМА")
+        toggleRow("Аимбот", "наведение при удержании ПКМ", function() return S.aim.enabled end, function(v) S.aim.enabled = v end)
+        segmented("Точка прицеливания", { { "head", "Голова" }, { "body", "Корпус" } }, function() return S.aim.part end, function(v) S.aim.part = v end)
+        segmented("Метод наводки", { { "camera", "Камера" }, { "mouse", "Мышь" } }, function() return S.aim.method end, function(v) S.aim.method = v end)
+        slider("Плавность", 0.005, 1, 0.005, function() return S.aim.smooth end, function(v) S.aim.smooth = v end)
+        toggleRow("Показывать FOV", "круг захвата", function() return S.aim.showFov end, function(v) S.aim.showFov = v end)
+        slider("Радиус захвата", 10, 400, 5, function() return S.aim.fov end, function(v) S.aim.fov = v end, " px")
+        toggleRow("Проверка стен", "не целиться через преграды", function() return S.aim.wallCheck end, function(v) S.aim.wallCheck = v end)
+        toggleRow("Игнор друзей", "не целиться в друзей", function() return S.aim.friendCheck end, function(v) S.aim.friendCheck = v end)
+        toggleRow("Упреждение", "поправка на скорость цели", function() return S.aim.predict end, function(v) S.aim.predict = v end)
+        toggleRow("Авто-удар", "бить инструментом при наведении", function() return S.aim.autoHit end, function(v) S.aim.autoHit = v end)
     end
 
-    pages.ores = function()
-        backButton("esp")
+    -- -- PVE --
+    pages.pve = function()
+        section("PVE — ГЛАВНЫЙ ПЕРЕКЛЮЧАТЕЛЬ")
+        toggleRow("Мастер ESP", "включить все PVE-подсветки", function() return S.pve.master end, function(v) S.pve.master = v; forceScan = true end)
+        section("ОБЪЕКТЫ (чамсы + подписи, без рамок)")
+        toggleRow("Чамсы (Highlight)", "подсветка объектов сквозь стены", function() return S.esp.chams end, function(v) S.esp.chams = v end)
+        toggleRow("Сундуки", "все сундуки", function() return S.esp.chest end, function(v) S.esp.chest = v end, "pve_chests")
+        toggleRow("Сейфы и железный ящик", "фиолетовый / серый", function() return S.esp.safe end, function(v) S.esp.safe = v end)
+        toggleRow("Бочки", "подсветка бочек", function() return S.esp.barrel end, function(v) S.esp.barrel = v end)
+        toggleRow("Руда", "⚙ — типы; у каждой свой цвет", function() return S.esp.ore end, function(v) S.esp.ore = v end, "pve_ores")
+        toggleRow("Деревья", "подсветка деревьев", function() return S.esp.tree end, function(v) S.esp.tree = v end)
+        slider("Дальность объектов", 100, 2500, 100, function() return S.esp.maxDistance end, function(v) S.esp.maxDistance = v end, " м")
+        section("МОБЫ")
+        toggleRow("Мобы", "⚙ — зомби / враждебные / мирные", function() return S.mobs.enabled end, function(v) S.mobs.enabled = v end, "pve_mobs")
+    end
+
+    pages.pve_mobs = function()
+        backButton("pve")
+        section("МОБЫ — ЧТО ПОКАЗЫВАТЬ")
+        toggleRow("Включить ESP мобов", "главный переключатель", function() return S.mobs.enabled end, function(v) S.mobs.enabled = v end)
+        toggleRow("Зомби всех видов", "Zombie*, CaveZombie, бруты и т.д.", function() return S.mobs.zombie end, function(v) S.mobs.zombie = v end)
+        toggleRow("Враждебные (волки, медведи...)", "волки, медведи, снапперы, койоты, кабаны, акулы", function() return S.mobs.hostile end, function(v) S.mobs.hostile = v end)
+        toggleRow("Мирные (птицы и животные)", "всё остальное с Humanoid", function() return S.mobs.peaceful end, function(v) S.mobs.peaceful = v end)
+        section("ОТОБРАЖЕНИЕ")
+        toggleRow("Чамсы (Highlight)", "подсветка сквозь стены", function() return S.mobs.chams end, function(v) S.mobs.chams = v end)
+        toggleRow("Ник", "тип моба над головой", function() return S.mobs.name end, function(v) S.mobs.name = v end)
+        toggleRow("Дистанция", "расстояние до моба", function() return S.mobs.dist end, function(v) S.mobs.dist = v end)
+        toggleRow("HP", "полоса здоровья", function() return S.mobs.hp end, function(v) S.mobs.hp = v end)
+        toggleRow("Трейсер", "линия от низа экрана", function() return S.mobs.tracer end, function(v) S.mobs.tracer = v end)
+        slider("Макс. дистанция", 100, 3000, 100, function() return S.mobs.maxDistance end, function(v) S.mobs.maxDistance = v end, " м")
+    end
+
+    pages.pve_ores = function()
+        backButton("pve")
         section("ТИПЫ РУДЫ")
         toggleRow("Руда в ESP", "главный переключатель", function() return S.esp.ore end, function(v) S.esp.ore = v end)
         for _, ore in ipairs(ORE_TYPES) do
@@ -1202,28 +1305,15 @@ local function buildMenu()
         end
     end
 
-    pages.aim = function()
-        section("АИМБОТ (удержание ПКМ)")
-        toggleRow("Аимбот", "⚙ — точка, метод, проверки", function() return S.aim.enabled end, function(v) S.aim.enabled = v end, "aim_cfg")
-        aimSmoothControl()
-        section("FOV ЗАХВАТА")
-        aimFovControls()
+    pages.pve_chests = function()
+        backButton("pve")
+        section("СУНДУКИ")
+        toggleRow("Все сундуки", "маленькие и большие", function() return S.esp.chest end, function(v) S.esp.chest = v end)
+        info("Сейфы", "отдельный тумблер на вкладке PVE")
+        info("Железные ящики", "подсвечиваются вместе с сейфами")
     end
 
-    pages.aim_cfg = function()
-        backButton("aim")
-        section("НАСТРОЙКИ АИМА")
-        toggleRow("Аимбот", "наведение при удержании ПКМ", function() return S.aim.enabled end, function(v) S.aim.enabled = v end)
-        segmented("Точка прицеливания", { { "head", "Голова" }, { "body", "Корпус" } }, function() return S.aim.part end, function(v) S.aim.part = v end)
-        segmented("Метод наводки", { { "camera", "Камера" }, { "mouse", "Мышь" } }, function() return S.aim.method end, function(v) S.aim.method = v end)
-        aimSmoothControl()
-        aimFovControls()
-        toggleRow("Проверка стен", "не целиться через преграды", function() return S.aim.wallCheck end, function(v) S.aim.wallCheck = v end)
-        toggleRow("Игнор друзей", "не целиться в друзей", function() return S.aim.friendCheck end, function(v) S.aim.friendCheck = v end)
-        toggleRow("Упреждение", "поправка на скорость цели", function() return S.aim.predict end, function(v) S.aim.predict = v end)
-        toggleRow("Авто-удар", "бить инструментом при наведении", function() return S.aim.autoHit end, function(v) S.aim.autoHit = v end)
-    end
-
+    -- -- ВИЗУАЛ --
     pages.visual = function()
         section("ОБЗОР")
         toggleRow("FOV экрана", "шире угол обзора — видно больше вокруг", function() return S.visual.fovEnabled end, function(v) S.visual.fovEnabled = v end)
@@ -1233,32 +1323,7 @@ local function buildMenu()
         toggleRow("Без темноты", "яркое освещение", function() return S.visual.noDark end, function(v) S.visual.noDark = v end)
     end
 
-    pages.friends = function()
-        section("ДРУЗЬЯ")
-        info("Авто-добавление", "друзья Roblox добавляются автоматически")
-        button("Очистить список друзей", function() clearFriends(); showPage("friends") end, C.Bad)
-        section("ИГРОКИ НА СЕРВЕРЕ")
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= player then
-                local fr = isFriend(p)
-                local f = card(46)
-                local t = lbl(f, p.DisplayName, 13, C.Text, Enum.Font.GothamMedium)
-                t.Position = UDim2.fromOffset(12, 0); t.Size = UDim2.new(1, -190, 1, 0)
-                local st = lbl(f, fr and "ДРУГ" or "—", 11, fr and C.Friend or C.Muted, Enum.Font.GothamBold)
-                st.Position = UDim2.new(1, -170, 0, 0); st.Size = UDim2.fromOffset(50, 46)
-                local b = mk("TextButton", { Size = UDim2.fromOffset(100, 28), AnchorPoint = Vector2.new(1, 0.5),
-                    Position = UDim2.new(1, -10, 0.5, 0), BackgroundColor3 = fr and C.Bad or C.AccentDark,
-                    Text = fr and "УДАЛИТЬ" or "ДОБАВИТЬ", TextColor3 = C.Text, TextSize = 11,
-                    Font = Enum.Font.GothamBold, AutoButtonColor = false }, f)
-                round(b, 7)
-                b.Activated:Connect(function()
-                    if isFriend(p) then removeFriend(p) else addFriend(p) end
-                    showPage("friends")
-                end)
-            end
-        end
-    end
-
+    -- -- ТЕЛЕПОРТ --
     pages.tp = function()
         section("ПОЛЁТ")
         slider("Скорость полёта", 14, 140, 2, function() return S.misc.flySpeed end, function(v) S.misc.flySpeed = v end)
@@ -1305,8 +1370,38 @@ local function buildMenu()
         button("Ближайший сундук", tpReg({ chest = true }, "Сундук"))
         button("Ближайшая руда", tpReg({ ore = true }, "Руда"))
         button("Ближайшее дерево", tpReg({ tree = true }, "Дерево"))
+        button("Ближайший сейф", tpReg({ safe = true }, "Сейф"))
+        button("Ближайшая бочка", tpReg({ barrel = true }, "Бочка"))
     end
 
+    -- -- ДРУЗЬЯ --
+    pages.friends = function()
+        section("ДРУЗЬЯ")
+        info("Авто-добавление", "друзья Roblox добавляются автоматически")
+        button("Очистить список друзей", function() clearFriends(); showPage("friends") end, C.Bad)
+        section("ИГРОКИ НА СЕРВЕРЕ")
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then
+                local fr = isFriend(p)
+                local f = card(46)
+                local t = lbl(f, p.DisplayName, 13, C.Text, Enum.Font.GothamMedium)
+                t.Position = UDim2.fromOffset(12, 0); t.Size = UDim2.new(1, -190, 1, 0)
+                local st = lbl(f, fr and "ДРУГ" or "—", 11, fr and C.Friend or C.Muted, Enum.Font.GothamBold)
+                st.Position = UDim2.new(1, -170, 0, 0); st.Size = UDim2.fromOffset(50, 46)
+                local b = mk("TextButton", { Size = UDim2.fromOffset(100, 28), AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, -10, 0.5, 0), BackgroundColor3 = fr and C.Bad or C.AccentDark,
+                    Text = fr and "УДАЛИТЬ" or "ДОБАВИТЬ", TextColor3 = C.Text, TextSize = 11,
+                    Font = Enum.Font.GothamBold, AutoButtonColor = false }, f)
+                round(b, 7)
+                b.Activated:Connect(function()
+                    if isFriend(p) then removeFriend(p) else addFriend(p) end
+                    showPage("friends")
+                end)
+            end
+        end
+    end
+
+    -- -- НАСТРОЙКИ --
     pages.settings = function()
         section("СОХРАНЕНИЕ")
         if HAS_FS then info("Настройки сохраняются", FILE, C.Accent)
@@ -1342,8 +1437,11 @@ local function buildMenu()
         button("Выгрузить скрипт", function() genv.StenyUnload() end, C.Bad)
     end
 
-    local SIDE = { { "esp", "ESP" }, { "aim", "АИМ" }, { "visual", "ВИЗУАЛ" }, { "friends", "ДРУЗЬЯ" },
-                   { "tp", "ТЕЛЕПОРТ" }, { "settings", "НАСТРОЙКИ" } }
+    -- ===== БОКОВОЕ МЕНЮ =====
+    local SIDE = {
+        { "pvp", "PVP" }, { "pve", "PVE" }, { "tp", "ТЕЛЕПОРТ" },
+        { "visual", "ВИЗУАЛ" }, { "friends", "ДРУЗЬЯ" }, { "settings", "НАСТРОЙКИ" },
+    }
     local function paintSide(b, on)
         b.BackgroundColor3 = on and Color3.new(1, 1, 1) or C.Panel
         b.Gradient.Enabled = on
@@ -1374,26 +1472,23 @@ local function buildMenu()
         end
     end
 
-    -- свернуть
     local minimized = false
     minimize.Activated:Connect(function()
         minimized = not minimized
         body.Visible = not minimized; side.Visible = not minimized
-        main.Size = UDim2.fromOffset(600, minimized and 47 or 420)
+        main.Size = UDim2.fromOffset(600, minimized and 47 or 460)
         minimize.Text = minimized and "+" or "—"
     end)
 
-    -- перетаскивание окна
     track(header.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
             dragging = true; dragStart = i.Position; dragPos = main.Position
         end
     end))
 
-    showPage("esp")
+    showPage("pvp")
 end
 
--- общие обработчики ввода
 track(UIS.InputChanged:Connect(function(i)
     local t = i.UserInputType
     if t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.Touch then
@@ -1424,7 +1519,6 @@ local okBuild, errBuild = xpcall(buildMenu, function(e) return tostring(e) .. "\
 if not okBuild then warn("[СТЕНЫ] ОШИБКА МЕНЮ: " .. tostring(errBuild)) end
 menuGui.Parent = root
 
--- поиск объектов: раз в 0.8 с или сразу после переключения настроек
 task.spawn(function()
     while alive do
         guard("scan", scanObjects)
